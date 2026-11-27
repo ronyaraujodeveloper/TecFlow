@@ -1,0 +1,138 @@
+# Integração contínua do Ofertio (etapa 3 de docs/revisao-regras/PLANO.md).
+# Roda em todo push, em qualquer branch. Sem PR obrigatório: o CI é o aviso de que algo quebrou.
+# O GitHub manda e-mail para quem fez o push quando um job falha.
+
+name: ci
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  CI: true
+  # Filtro da solução sem o Mobile (MAUI não compila em Linux), o E2E (precisa de ambiente no ar)
+  # e o Tecso.LerArquivos (fica fora deste repositório).
+  SOLUTION: Ofertio.CI.slnf
+  # Igual ao Dockerfile da produção: o Refit 10.1.6 tem o certificado de assinatura revogado (NU3012).
+  # Dívida da auditoria (F8): sai quando o Refit for atualizado.
+  DOTNET_NUGET_SIGNATURE_VERIFICATION: false
+
+jobs:
+  # Etapa 4 do PLANO: o job de segredos entra depois da rotação dos segredos versionados
+  # (docs/auditoria/ROTEIRO_BACKUP_E_SEGREDOS.md), com baseline do histórico atual.
+  # segredos:
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #       with: { fetch-depth: 0 }
+  #     - uses: gitleaks/gitleaks-action@v2
+  #       env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+
+  ci:
+    name: build e testes
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restaurar
+        run: dotnet restore $SOLUTION
+
+      - name: Build
+        run: dotnet build $SOLUTION -c Release --no-restore
+
+      - name: Testes
+        run: >
+          dotnet test Ofertio.Tests/Ofertio.Tests.csproj -c Release --no-build
+          --logger "trx;LogFileName=Ofertio.Tests.trx" --results-directory TestResults
+
+      - name: Publicar resultado dos testes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultados-testes
+          path: TestResults
+          if-no-files-found: ignore
+
+      - name: Checagens de regra por busca
+        # Regras sem analisador pronto. Cada linha falha o job se encontrar o padrão.
+        run: |
+          fail=0
+          check() {
+            msg="$1"; pattern="$2"; shift 2
+            if git grep -nE "$pattern" -- "$@"; then echo "::error::$msg"; fail=1; fi
+          }
+          check "Proibido .Wait()/GetResult() em código de produção" '\.Wait\(\)|GetAwaiter\(\)\.GetResult\(\)' '*.cs' ':!*Tests*' ':!*E2E*'
+          check "Proibido new HttpClient() (use IHttpClientFactory)" 'new HttpClient\(' '*.cs' ':!*Tests*' ':!*E2E*'
+          check "Proibido window.confirm/alert/prompt (use modal)" 'window\.(confirm|alert|prompt)' '*.razor' '*.js' ':!**/lib/**'
+          check "Segredo preenchido em appsettings (use .env ou user-secrets)" '"(Key|Secret|ApiKey|PartnerKey)"\s*:\s*"[^"]{16,}"' '*appsettings*.json'
+          exit $fail
+
+      # Avisos que ainda não bloqueiam: viram bloqueantes quando a pendência for resolvida.
+      - name: "Aviso: CORS aberto (pendente: onda 3 da auditoria)"
+        continue-on-error: true
+        run: |
+          if git grep -nE 'AllowAnyOrigin\(' -- '*.cs'; then echo "::warning::AllowAnyOrigin ainda presente"; exit 1; fi
+
+      - name: "Aviso: pacotes vulneráveis (pendente: ImageSharp, etapa 6)"
+        continue-on-error: true
+        run: |
+          dotnet list $SOLUTION package --vulnerable --include-transitive 2>&1 | tee vuln.txt
+          if grep -qE '\b(High|Critical)\b' vuln.txt; then
+            echo "::warning::Pacote com vulnerabilidade High/Critical."
+            exit 1
+          fi
+
+      - name: "Aviso: formatação (bloqueia depois do dotnet format geral, etapa 7)"
+        continue-on-error: true
+        run: dotnet format $SOLUTION --verify-no-changes --no-restore --verbosity minimal
+
+  # MAUI não compila em Linux: job separado em Windows, só quando o Mobile ou o que ele usa muda (~10 min).
+  mobile:
+    name: build do Mobile
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Mudou algo do Mobile?
+        id: mudou
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] \
+             || git diff --name-only HEAD~1 HEAD | grep -qE '^(Ofertio\.Mobile|Ofertio\.SharedUi|Ofertio\.Business|Ofertio\.Core|Ofertio\.Util)/'; then
+            echo "sim=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "sim=false" >> "$GITHUB_OUTPUT"
+            echo "Sem mudança no Mobile nem nas bibliotecas que ele usa; build pulado."
+          fi
+
+      - uses: actions/setup-dotnet@v4
+        if: steps.mudou.outputs.sim == 'true'
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+
+      - name: Workload MAUI
+        if: steps.mudou.outputs.sim == 'true'
+        run: dotnet workload install maui-windows
+
+      - name: Build
+        if: steps.mudou.outputs.sim == 'true'
+        run: dotnet build Ofertio.Mobile/Ofertio.Mobile.csproj -c Release -f net9.0-windows10.0.19041.0

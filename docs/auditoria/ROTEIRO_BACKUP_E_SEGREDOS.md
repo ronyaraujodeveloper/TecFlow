@@ -261,11 +261,15 @@ O segredo é o mesmo para Telegram, WhatsApp e o webhook social. O Telegram guar
 
 **Por que não é tão urgente quanto o C3:** só serve para quem já tem uma cópia do banco. Enquanto isso, proteja os backups (aviso do G1).
 
-**O que eu vou construir (C2):** um comando da própria API, `--rotate-encryption-key`, no mesmo estilo do `--reset-user-password` que já existe:
-- Recebe a chave antiga e a nova por variável de ambiente, nunca por argumento, para não ficar no histórico do shell.
-- Tem modo `--dry-run`, que só conta quantos valores de cada coluna seriam recifrados e confere que **todos** abrem com a chave antiga.
-- Recifra tudo numa única transação: se um único valor falhar, nada é gravado.
-- Vem com testes: recifragem de cada coluna, falha no meio sem gravar nada, e valor que já está com a chave nova.
+**Ferramenta pronta (27/11/2026):** comando da própria API, `--rotate-encryption-key` (`Ofertio.API/Extensions/EncryptionKeyRotationCommand.cs`, lógica em `Ofertio.Infrastructure/Security/KeyRotation/`, testes em `EncryptionKeyRotationTests`):
+- Recebe a chave antiga e a nova por variável de ambiente (`ROTATE_OLD_KEY`, `ROTATE_NEW_KEY`), nunca por argumento, para não ficar no histórico do shell.
+- **Não usa lista fixa de colunas:** varre todas as colunas de texto do banco (`INFORMATION_SCHEMA`) atrás de valores `ENC1:`, inclusive os cifrados à mão, como o Cofre. Assim uma coluna cifrada nova não fica de fora.
+- `--dry-run` mostra uma tabela por coluna (a recifrar, já com a chave nova, que não abrem, embutidos em texto) e confere que **todos** abrem com a chave antiga. Não mostra nenhum valor.
+- Calcula tudo antes de gravar e recifra numa única transação: se um único valor não abrir, ou se houver `ENC1:` no meio de um texto, nada é gravado. Rodar de novo depois do sucesso não muda nada.
+- Saída `0` = sucesso; `1` = falha, sem nada gravado. Só funciona no SQL Server.
+- Testado no banco local em 27/11/2026: o `--dry-run` encontrou 45 valores em 15 colunas (senhas, Cofre, tokens de lojas e marketplaces, Telegram, WhatsApp, tokens globais), todos abrindo com a chave atual.
+
+**Ensaio recomendado antes da VPS:** rodar a troca de verdade num banco restaurado de um backup (G2), subir a API com a chave nova e entrar com e-mail/senha.
 
 **Execução na VPS (depois que a ferramenta estiver em produção):**
 ```bash

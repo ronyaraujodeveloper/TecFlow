@@ -99,21 +99,27 @@ public class OfferProductMediaStoreTests
     [Fact]
     public void ResolveUploadsRoot_ShouldPreferConfiguredExternalFolder()
     {
-        var uploads = UploadStorageRules.ResolveUploadsRoot(@"C:\inetpub\ofertio\uploads\", @"C:\inetpub\ofertio\api\wwwroot");
+        // Path.Combine sobre a pasta temporária: vale em Windows e em Linux (CI e produção).
+        var site = Path.Combine(Path.GetTempPath(), "ofertio-uploads-tests", "ofertio");
+        var configured = Path.Combine(site, "uploads") + Path.DirectorySeparatorChar;
 
-        Assert.Equal(@"C:\inetpub\ofertio\uploads", uploads);
-        Assert.Equal(@"C:\inetpub\ofertio", UploadStorageRules.ResolveMediaRoot(uploads));
+        var uploads = UploadStorageRules.ResolveUploadsRoot(configured, Path.Combine(site, "api", "wwwroot"));
+
+        Assert.Equal(Path.Combine(site, "uploads"), uploads);
+        Assert.Equal(site, UploadStorageRules.ResolveMediaRoot(uploads));
         Assert.Equal(
-            @"C:\inetpub\ofertio\uploads\products\7\2026\10\9.webp",
+            Path.Combine(site, "uploads", "products", "7", "2026", "10", "9.webp"),
             ProductImageStorageRules.TryResolvePhysicalPath(UploadStorageRules.ResolveMediaRoot(uploads), "/uploads/products/7/2026/10/9.webp"));
     }
 
     [Fact]
     public void ResolveUploadsRoot_ShouldFallBackToWebRoot_WhenNotConfigured()
     {
+        var webRoot = Path.Combine(Path.GetTempPath(), "ofertio-uploads-tests", "site", "wwwroot");
+
         Assert.Equal(
-            @"C:\site\wwwroot\uploads",
-            UploadStorageRules.ResolveUploadsRoot(null, @"C:\site\wwwroot"));
+            Path.Combine(webRoot, "uploads"),
+            UploadStorageRules.ResolveUploadsRoot(null, webRoot));
     }
 
     [Fact]

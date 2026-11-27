@@ -11,28 +11,33 @@ public class DataProtectionKeysPathTests
             .AddInMemoryCollection(values.Select(v => new KeyValuePair<string, string?>(v.Key, v.Value)))
             .Build();
 
+    // Caminhos montados com Path.Combine sobre a pasta temporária: o teste vale em Windows e em Linux (CI e produção).
+    private static readonly string Root = Path.Combine(Path.GetTempPath(), "ofertio-dp-tests");
+
     [Fact]
     public void ResolveKeysPath_ShouldCombineRelativePathWithContentRoot()
     {
+        var contentRoot = Path.Combine(Root, "api");
         var configuration = Build(
             (DataProtectionRegistrationExtensions.KeysPathSetting, "App_Data/OfertioDataProtectionKeys"),
-            (HostDefaults.ContentRootKey, @"C:\inetpub\ofertio\api"));
+            (HostDefaults.ContentRootKey, contentRoot));
 
         var path = DataProtectionRegistrationExtensions.ResolveKeysPath(configuration);
 
-        Assert.Equal(@"C:\inetpub\ofertio\api\App_Data\OfertioDataProtectionKeys", path);
+        Assert.Equal(Path.GetFullPath(Path.Combine(contentRoot, "App_Data", "OfertioDataProtectionKeys")), Path.GetFullPath(path));
     }
 
     [Fact]
     public void ResolveKeysPath_ShouldKeepAbsolutePath()
     {
+        var absoluteKeys = Path.Combine(Root, "api", "App_Data", "OfertioDataProtectionKeys");
         var configuration = Build(
-            (DataProtectionRegistrationExtensions.KeysPathSetting, @"C:\inetpub\ofertio\api\App_Data\OfertioDataProtectionKeys"),
-            (HostDefaults.ContentRootKey, @"C:\Programacao\Ofertio.API"));
+            (DataProtectionRegistrationExtensions.KeysPathSetting, absoluteKeys),
+            (HostDefaults.ContentRootKey, Path.Combine(Root, "outro-content-root")));
 
         var path = DataProtectionRegistrationExtensions.ResolveKeysPath(configuration);
 
-        Assert.Equal(@"C:\inetpub\ofertio\api\App_Data\OfertioDataProtectionKeys", path);
+        Assert.Equal(absoluteKeys, path);
     }
 
     [Fact]

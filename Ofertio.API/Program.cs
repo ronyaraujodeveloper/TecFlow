@@ -211,6 +211,13 @@ if (args is { Length: >= 3 }
     return;
 }
 
+if (EncryptionKeyRotationCommand.IsRequested(args))
+{
+    Environment.ExitCode = await app.RunEncryptionKeyRotationAsync(args.Skip(1).ToArray());
+    Log.CloseAndFlush();
+    return;
+}
+
 try
 {
     await app.SeedHomologDemoUserAsync();

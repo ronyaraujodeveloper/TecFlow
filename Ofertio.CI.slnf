@@ -1,0 +1,22 @@
+{
+  "solution": {
+    "path": "Ofertio.sln",
+    "projects": [
+      "Ofertio.API\\Ofertio.API.csproj",
+      "Ofertio.Application\\Ofertio.Application.csproj",
+      "Ofertio.Business\\Ofertio.Business.csproj",
+      "Ofertio.Core\\Ofertio.Core.csproj",
+      "Ofertio.Data\\Ofertio.Data.csproj",
+      "Ofertio.Database\\Ofertio.Database.csproj",
+      "Ofertio.Infrastructure\\Ofertio.Infrastructure.csproj",
+      "Ofertio.Infrastructure.Services\\Ofertio.Infrastructure.Services.csproj",
+      "Ofertio.Observability\\Ofertio.Observability.csproj",
+      "Ofertio.Orquestrador\\Ofertio.Orquestrador.csproj",
+      "Ofertio.SharedUi\\Ofertio.SharedUi.csproj",
+      "Ofertio.Tests\\Ofertio.Tests.csproj",
+      "Ofertio.Util\\Ofertio.Util.csproj",
+      "Ofertio.WebUi\\Ofertio.WebUi.csproj",
+      "Ofertio.Worker\\Ofertio.Worker.csproj"
+    ]
+  }
+}

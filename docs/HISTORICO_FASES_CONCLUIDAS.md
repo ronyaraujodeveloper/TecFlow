@@ -1782,3 +1782,8 @@ O serviço de escuta do UserBot (`WTelegramClient`) requer acesso de leitura/esc
 - [x] **Banco do menu:** `DefaultMenuCatalog.RetiredKeys` lista `mensageria.conexoes`. `EnsureCatalogAsync` apaga o item e as permissões por plano dele; itens que o Master tinha movido para dentro sobem para o pai. Os itens novos nascem visíveis para todos os planos.
 - [x] **Textos:** avisos de Grupos monitorados, Páginas Públicas, Bot de Conversão e Agendador Telegram apontam para a Conexão do canal.
 - [x] **Testes:** catálogo (3 itens por canal, chave aposentada fora), remoção no `EnsureCatalogAsync` (InMemory), URLs novas e redirecionamento do endereço antigo. E2E: fumaça das duas telas novas.
+
+## 📡 UserBot Telegram em host sem IPv6
+
+- [x] **Problema (homologação, 28/11/2026):** o UserBot parou de conectar com "This protocol version is not supported". O WTelegram tentava o endereço IPv6 do datacenter (`[2001:b28:f23d:f001::a]:443`), e o container Docker não tem IPv6. O .NET lança `NotSupportedException`, e o WTelegram só tenta outro endereço quando recebe `SocketException`. Provável gatilho: o Telegram passou a sinalizar `force_try_ipv6`. O código e a versão da biblioteca não mudaram.
+- [x] **Correção:** `TelegramTcpHandler` (`client.TcpHandler`) converte a falha de IPv6 em `SocketException(AddressFamilyNotSupported)`, e o WTelegram cai no IPv4 do mesmo DC. Validado em homologação: `Connecting to [IPv6]` → `AddressFamilyNotSupported` → `Connecting to 149.154.175.56:443` → `UserBot MTProto autenticado`.

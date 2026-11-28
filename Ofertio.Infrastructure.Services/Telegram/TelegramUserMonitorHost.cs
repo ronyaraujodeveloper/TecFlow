@@ -313,6 +313,7 @@ public sealed class TelegramUserMonitorHost : IAsyncDisposable
                 "session_pathname" => sessionPath,
                 _ => null
             });
+            client.TcpHandler = TelegramTcpHandler.ConnectAsync;
             client.OnUpdates += updates => OnUpdatesAsync(userId, client, updates);
         }
         catch (Exception ex)
@@ -1029,6 +1030,7 @@ public sealed class TelegramUserMonitorHost : IAsyncDisposable
             "session_pathname" => sessionPath,
             _ => null
         });
+        client.TcpHandler = TelegramTcpHandler.ConnectAsync;
         Client? owned = client;
         try
         {

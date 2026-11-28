@@ -1770,6 +1770,15 @@ O serviço de escuta do UserBot (`WTelegramClient`) requer acesso de leitura/esc
 
 - [x] **Problema em produção:** sem UserBot autenticado, "Sincronizar" em `/integracoes/telegram/grupos/monitorados` mostrava "Sincronização iniciada!" e, segundos depois, "Falha na captura: UserBot desconectado". O catch-up era enfileirado sem checar a sessão MTProto.
 - [x] **Validação antes de tudo:** `MonitoredGroupService.SyncAsync` confere a conexão antes de chamar Bot API, Evolution ou o UserBot. Telegram exige ApiId/ApiHash e sessão MTProto. WhatsApp exige `ConnectionStatus = Connected`. Se faltar algo, devolve `Status=false` e `RequiresConnectionChannel`.
-- [x] **Aviso ao usuário:** a tela mostra um diálogo ("Telegram não configurado" / "WhatsApp não configurado") com o botão "Ir para Conexões", que abre `/integracoes/conexoes` na aba do canal. Não aparece toast de "iniciada".
+- [x] **Aviso ao usuário:** a tela mostra um diálogo ("Telegram não configurado" / "WhatsApp não configurado") com o botão "Ir para Conexões", que abre a Conexão do canal (`/integracoes/telegram` ou `/integracoes/whatsapp`). Não aparece toast de "iniciada".
 - [x] **Defesa extra:** `TelegramUserMonitorHost.EnqueueCatchUp` recusa usuário sem sessão e não marca o status como em andamento.
 - [x] **Testes:** `MonitoredGroupSyncRulesTests` cobre as mensagens de bloqueio e o link para a aba certa.
+
+## 🧭 Conexão de cada canal dentro de Canais
+
+- [x] **Menu:** a tela única com abas "Conexões (WA & Telegram)" (Mensageria & Bots) saiu. Agora são **Canais › WhatsApp › Conexão WhatsApp** (`/integracoes/whatsapp`) e **Canais › Telegram › Conexão Telegram** (`/integracoes/telegram`), ao lado do agendador e dos grupos monitorados.
+- [x] **Tela:** `ConexaoCanal.razor` reaproveita a antiga tela completa (QR e segurança do WhatsApp; BotFather, UserBot e modais do Telegram) com o parâmetro `Channel`, sem abas. As telas antigas e simplificadas de `/integracoes/whatsapp` e `/integracoes/telegram` foram substituídas.
+- [x] **Links antigos:** `/integracoes/conexoes` redireciona para a conexão do canal (`?tab=telegram`/`?telegram=1` → Telegram; o resto → WhatsApp) e é alias de `/integracoes/whatsapp` no menu e no bloqueio de rota.
+- [x] **Banco do menu:** `DefaultMenuCatalog.RetiredKeys` lista `mensageria.conexoes`. `EnsureCatalogAsync` apaga o item e as permissões por plano dele; itens que o Master tinha movido para dentro sobem para o pai. Os itens novos nascem visíveis para todos os planos.
+- [x] **Textos:** avisos de Grupos monitorados, Páginas Públicas, Bot de Conversão e Agendador Telegram apontam para a Conexão do canal.
+- [x] **Testes:** catálogo (3 itens por canal, chave aposentada fora), remoção no `EnsureCatalogAsync` (InMemory), URLs novas e redirecionamento do endereço antigo. E2E: fumaça das duas telas novas.

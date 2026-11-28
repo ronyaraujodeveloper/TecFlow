@@ -276,7 +276,7 @@ public sealed class PublicPageProfileService : IPublicPageProfileService
                 .FirstOrDefaultAsync(item => item.UserId == userId && item.Jid == groupId && item.IsActive, cancellationToken);
             if (group is null)
             {
-                return (null, null, null, "Grupo não encontrado. Sincronize seus grupos em Gerenciamento de conexões.");
+                return (null, null, null, "Grupo não encontrado. Sincronize seus grupos em Canais › WhatsApp › Conexão WhatsApp.");
             }
 
             if (!group.IsAdmin)
@@ -291,7 +291,7 @@ public sealed class PublicPageProfileService : IPublicPageProfileService
             var state = await _evolution.GetConnectionStateAsync(instance, cancellationToken);
             if (!string.Equals(state.State, "open", StringComparison.OrdinalIgnoreCase))
             {
-                return (null, null, null, "O WhatsApp não está conectado agora. Conecte em Gerenciamento de conexões e tente de novo.");
+                return (null, null, null, "O WhatsApp não está conectado agora. Conecte em Canais › WhatsApp › Conexão WhatsApp e tente de novo.");
             }
 
             groupName = group.Name;
@@ -304,7 +304,7 @@ public sealed class PublicPageProfileService : IPublicPageProfileService
                 .FirstOrDefaultAsync(item => item.UserId == userId && item.ChatId == groupId && item.IsActive, cancellationToken);
             if (group is null)
             {
-                return (null, null, null, "Grupo não encontrado. Sincronize seus grupos em Gerenciamento de conexões.");
+                return (null, null, null, "Grupo não encontrado. Sincronize seus grupos em Canais › Telegram › Conexão Telegram.");
             }
 
             if (!group.IsAdmin)
@@ -318,7 +318,7 @@ public sealed class PublicPageProfileService : IPublicPageProfileService
                 .FirstOrDefaultAsync(cancellationToken);
             if (string.IsNullOrWhiteSpace(token))
             {
-                return (null, null, null, "O bot do Telegram não está conectado. Conecte em Gerenciamento de conexões.");
+                return (null, null, null, "O bot do Telegram não está conectado. Conecte em Canais › Telegram › Conexão Telegram.");
             }
 
             groupName = group.Name;

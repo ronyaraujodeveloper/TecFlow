@@ -165,7 +165,7 @@ public class MonitoredGroupsResponseDto
 
     /// <summary>
     /// Canal ("Telegram"/"WhatsApp") que precisa ser conectado antes de sincronizar. Quando preenchido,
-    /// a sincronização não foi iniciada e a UI deve levar o usuário para Gerenciamento de conexões.
+    /// a sincronização não foi iniciada e a UI deve levar o usuário para a Conexão do canal.
     /// </summary>
     public string? RequiresConnectionChannel { get; set; }
 }

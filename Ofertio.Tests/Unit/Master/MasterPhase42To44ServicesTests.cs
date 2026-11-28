@@ -212,6 +212,34 @@ public class MenuPermissionServiceTests
     }
 
     [Fact]
+    public async Task EnsureCatalog_ShouldRemoveRetiredConnectionsItemAndItsPermissions()
+    {
+        var (context, service, starter, pro) = await SeedAsync();
+        await using var scope = context;
+        var mensageria = new MenuItem { Key = "mensageria", Title = "Mensageria & Bots", Icon = "bi-chat-dots", OrderIndex = 20, IsFolder = true };
+        var legacy = new MenuItem { Key = "mensageria.conexoes", Title = "Conexões (WA & Telegram)", Route = "/integracoes/conexoes", Icon = "bi-qr-code", OrderIndex = 10, Parent = mensageria };
+        var movedInside = new MenuItem { Key = "pasta.minha", Title = "Pasta movida pelo Master", Icon = "bi-folder", OrderIndex = 1, IsFolder = true, Parent = legacy };
+        context.MenuItems.AddRange(mensageria, legacy, movedInside);
+        context.PlanMenuPermissions.AddRange(
+            new PlanMenuPermission { PlanId = starter.Id, MenuItem = legacy, IsVisible = false },
+            new PlanMenuPermission { PlanId = pro.Id, MenuItem = legacy, IsVisible = true });
+        await context.SaveChangesAsync();
+        var legacyId = legacy.Id;
+
+        await service.EnsureCatalogAsync();
+        await service.EnsureCatalogAsync();
+
+        var items = await context.MenuItems.AsNoTracking().ToListAsync();
+        var byKey = items.ToDictionary(item => item.Key);
+        Assert.DoesNotContain("mensageria.conexoes", byKey.Keys);
+        Assert.Equal(0, await context.PlanMenuPermissions.CountAsync(item => item.MenuItemId == legacyId));
+        Assert.Equal(byKey["mensageria"].Id, byKey["pasta.minha"].ParentId);
+        Assert.Equal(byKey["whatsapp"].Id, byKey[DefaultMenuCatalog.WhatsAppConnection].ParentId);
+        Assert.Equal(byKey["telegram"].Id, byKey[DefaultMenuCatalog.TelegramConnection].ParentId);
+        Assert.Equal("/integracoes/telegram", byKey[DefaultMenuCatalog.TelegramConnection].Route);
+    }
+
+    [Fact]
     public async Task Access_DeniedRoute_ShouldIncludeAliases()
     {
         var (context, service, starter, _) = await SeedAsync();

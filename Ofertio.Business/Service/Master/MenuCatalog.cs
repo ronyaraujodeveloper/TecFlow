@@ -110,6 +110,19 @@ public static class DefaultMenuCatalog
     public const string MyData = "conta.dados";
     public const string MyPlan = "conta.plano";
 
+    /// <summary>Conexão de cada canal, dentro de Canais (antes era uma tela única com abas em Mensageria).</summary>
+    public const string WhatsAppConnection = "whatsapp.conexao";
+    public const string TelegramConnection = "telegram.conexao";
+
+    /// <summary>
+    /// Chaves que saíram do catálogo. <c>EnsureCatalogAsync</c> apaga o item e as permissões dele no banco,
+    /// porque a sincronização só insere e atualiza.
+    /// </summary>
+    public static readonly IReadOnlyList<string> RetiredKeys =
+    [
+        "mensageria.conexoes" // virou whatsapp.conexao + telegram.conexao
+    ];
+
     private static readonly IReadOnlyList<string> RadarPlans = [SaasPlanCodes.Starter];
 
     /// <summary>Telas ocultadas automaticamente quando a permissão (chave) está desligada para o plano.</summary>
@@ -133,7 +146,6 @@ public static class DefaultMenuCatalog
         Component("painel", ScreenComponents.Painel.BestHours, "Gráfico: melhores dias e horários", ComponentTypes.Chart, 90),
 
         new("mensageria", "Mensageria & Bots", null, "bi-chat-dots", null, 20),
-        new("mensageria.conexoes", "Conexões (WA & Telegram)", "/integracoes/conexoes", "bi-qr-code", "mensageria", 10),
         new("mensageria.agendador", "Agendador de Grupos", "/integracoes/agendador", "bi-calendar-week", "mensageria", 20),
         new("mensageria.bot", "Bot de Conversão", "/integracoes/bot-conversor", "bi-robot", "mensageria", 30),
 
@@ -143,9 +155,11 @@ public static class DefaultMenuCatalog
         new("whatsapp", "WhatsApp", null, "bi-whatsapp", "canais", 10),
         new("whatsapp.agendador", "Agendador WhatsApp", "/integracoes/whatsapp/agendador", "bi-send", "whatsapp", 10),
         new("whatsapp.monitorados", "Grupos monitorados", "/integracoes/whatsapp/grupos/monitorados", "bi-eye", "whatsapp", 20),
+        new(WhatsAppConnection, "Conexão WhatsApp", "/integracoes/whatsapp", "bi-qr-code", "whatsapp", 30),
         new("telegram", "Telegram", null, "bi-telegram", "canais", 20),
         new("telegram.agendador", "Agendador Telegram", "/integracoes/telegram/agendador", "bi-send", "telegram", 10),
         new("telegram.monitorados", "Grupos monitorados", "/integracoes/telegram/grupos/monitorados", "bi-eye", "telegram", 20),
+        new(TelegramConnection, "Conexão Telegram", "/integracoes/telegram", "bi-qr-code", "telegram", 30),
 
         new("integracoes", "Integrações", null, "bi-plug", null, 50),
         new(MarketplaceAccounts, "Minhas Lojas / Integrações", "/marketplace-accounts", "bi-shop", "integracoes", 10),
@@ -193,7 +207,7 @@ public static class DefaultMenuCatalog
             ["/marketplace-accounts"] = ["/minhas-lojas", "/account/integrations", "/integracoes/lojas"],
             ["/gerador-links"] = ["/comissao/gerar"],
             ["/minha-conta"] = ["/seguranca", "/account/security"],
-            ["/integracoes/conexoes"] = ["/integracoes/whatsapp", "/integracoes/telegram"],
+            ["/integracoes/whatsapp"] = ["/integracoes/conexoes"],
             ["/integracoes/whatsapp/grupos/monitorados"] = ["/integracoes/grupos/monitorados"],
             ["/fila-engajamento"] = ["/engajamento/fila"],
             ["/conciliacao-financeira"] = ["/conciliacao/financeira"],

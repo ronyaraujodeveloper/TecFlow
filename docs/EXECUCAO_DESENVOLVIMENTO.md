@@ -153,7 +153,7 @@ O esperado:
 - **SSMS:** servidor `127.0.0.1,1433`, autenticação SQL Server, usuário `sa`, senha `MSSQL_SA_PASSWORD` do `.env`. Mostra o banco `Ofertio`.
 - Aviso conhecido: `Falha ao apagar imagem antiga ... Access denied` em `C:\inetpub\ofertio_dev\uploads`. A pasta foi criada pelo IIS e o seu usuário não pode apagar os arquivos. Não afeta a homologação. Para corrigir: `icacls C:\inetpub\ofertio_dev\uploads /grant "$env:USERNAME:(OI)(CI)M" /T`, como administrador.
 - **RabbitMQ:** painel em `http://localhost:15672` (usuário e senha do `.env`).
-- **WhatsApp:** `/integracoes/conexoes` mostra a instância conectada.
+- **WhatsApp:** `/integracoes/whatsapp` (Canais › WhatsApp › Conexão WhatsApp) mostra a instância conectada.
 - `docker stats`: infraestrutura perto de 1 GB, dentro dos limites.
 
 ## Fase 6 — Encerrar

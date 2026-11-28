@@ -84,7 +84,7 @@ O esperado:
 - Os 7 containers em `Up`, sem reinício em loop: `ofertio-db`, `ofertio-rabbitmq`, `ofertio-api`, `ofertio-webui`, `ofertio-caddy`, `ofertio-evolution` e `ofertio-evolution-db`.
 - `http://localhost/` e `https://dev.ofertio.com.br/` respondem `200`.
 - **5 ou mais abas** (cliente, master, visitante) navegam ao mesmo tempo.
-- **WhatsApp:** `.\Alternar-WebhookWhatsApp.ps1 -Ambiente hml` já aplicado; `/integracoes/conexoes` mostra a instância conectada; uma mensagem com link é convertida e respondida.
+- **WhatsApp:** `.\Alternar-WebhookWhatsApp.ps1 -Ambiente hml` já aplicado; `/integracoes/whatsapp` (Canais › WhatsApp › Conexão WhatsApp) mostra a instância conectada; uma mensagem com link é convertida e respondida.
 - **Telegram:** o UserBot conecta com a sessão do volume, e o webhook do bot fica registrado em `https://dev.ofertio.com.br`.
 - `docker logs ofertio-api --tail 50` sem erro de banco, RabbitMQ ou Data Protection.
 - `docker stats`: total perto de 2,5 a 3,5 GB.

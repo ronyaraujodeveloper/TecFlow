@@ -210,7 +210,7 @@
                         </div>
                         @if (!_manualInvite && GroupsOfChannel.Count == 0)
                         {
-                            <p class="small text-muted mt-2 mb-0">Nenhum grupo sincronizado neste canal. Conecte e sincronize em <a href="/integracoes/conexoes">Gerenciamento de conexões</a>, ou cole um link de convite.</p>
+                            <p class="small text-muted mt-2 mb-0">Nenhum grupo sincronizado neste canal. Conecte e sincronize em <a href="@(_newChannel == JoinLinkRules.Telegram ? "/integracoes/telegram" : "/integracoes/whatsapp")">@(_newChannel == JoinLinkRules.Telegram ? "Conexão Telegram" : "Conexão WhatsApp")</a>, ou cole um link de convite.</p>
                         }
                         @if (_manualInvite)
                         {

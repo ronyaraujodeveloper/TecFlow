@@ -543,6 +543,12 @@
         try
         {
             var result = await Api.SyncAsync(Channel);
+            if (!string.IsNullOrWhiteSpace(result.Data?.RequiresConnectionChannel))
+            {
+                await PromptConnectionSetupAsync(result.Data.RequiresConnectionChannel, result.Data.Descricao);
+                return;
+            }
+
             if (!(result.Success || result.Data is { Status: true }))
             {
                 ToastService.ShowError(result.Data?.Descricao ?? result.ErrorMessage ?? "Não foi possível sincronizar os grupos.");
@@ -570,6 +576,28 @@
         {
             _isSyncing = false;
             StateHasChanged();
+        }
+    }
+
+    private async Task PromptConnectionSetupAsync(string channel, string? message)
+    {
+        var isTelegram = string.Equals(channel, GroupOfferCaptureRules.TelegramChannel, StringComparison.OrdinalIgnoreCase);
+        var label = isTelegram ? "Telegram" : "WhatsApp";
+        _isSyncing = false;
+        StateHasChanged();
+        var goToConnections = await ModalService.ConfirmAsync(new ConfirmDialogRequest
+        {
+            Title = $"{label} não configurado",
+            Message = string.IsNullOrWhiteSpace(message)
+                ? $"Conecte o {label} em Gerenciamento de conexões antes de sincronizar."
+                : message,
+            ConfirmText = "Ir para Conexões",
+            CancelText = "Agora não",
+            Kind = ConfirmDialogKind.Warning
+        });
+        if (goToConnections)
+        {
+            Navigation.NavigateTo(MonitoredGroupSyncRules.ConnectionsUrl(channel));
         }
     }
 

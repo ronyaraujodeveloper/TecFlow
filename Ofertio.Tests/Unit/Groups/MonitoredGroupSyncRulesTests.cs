@@ -72,4 +72,35 @@ public class MonitoredGroupSyncRulesTests
         Assert.Null(defaults.Store);
         Assert.Equal(0, defaults.ActiveCount(GroupOfferCaptureRules.OffersPageSize));
     }
+
+    [Fact]
+    public void ResolveTelegramBlock_ShouldExplainWhatIsMissing()
+    {
+        Assert.Equal(
+            MonitoredGroupSyncRules.TelegramNotConfiguredMessage,
+            MonitoredGroupSyncRules.ResolveTelegramBlock(hasUserBotCredentials: false, hasUserBotSession: false));
+        Assert.Equal(
+            MonitoredGroupSyncRules.TelegramUserBotNotAuthenticatedMessage,
+            MonitoredGroupSyncRules.ResolveTelegramBlock(hasUserBotCredentials: true, hasUserBotSession: false));
+        Assert.Null(MonitoredGroupSyncRules.ResolveTelegramBlock(hasUserBotCredentials: true, hasUserBotSession: true));
+    }
+
+    [Fact]
+    public void ResolveWhatsAppBlock_ShouldBlockOnlyWhenDisconnected()
+    {
+        Assert.Equal(
+            MonitoredGroupSyncRules.WhatsAppNotConnectedMessage,
+            MonitoredGroupSyncRules.ResolveWhatsAppBlock(isConnected: false));
+        Assert.Null(MonitoredGroupSyncRules.ResolveWhatsAppBlock(isConnected: true));
+    }
+
+    [Theory]
+    [InlineData(GroupOfferCaptureRules.TelegramChannel, "/integracoes/conexoes?tab=telegram")]
+    [InlineData("telegram", "/integracoes/conexoes?tab=telegram")]
+    [InlineData(GroupOfferCaptureRules.WhatsAppChannel, "/integracoes/conexoes?tab=whatsapp")]
+    [InlineData(null, "/integracoes/conexoes?tab=whatsapp")]
+    public void ConnectionsUrl_ShouldOpenTheChannelTab(string? channel, string expected)
+    {
+        Assert.Equal(expected, MonitoredGroupSyncRules.ConnectionsUrl(channel));
+    }
 }

@@ -1765,3 +1765,11 @@ O serviço de escuta do UserBot (`WTelegramClient`) requer acesso de leitura/esc
 - [x] **Assinatura:** o checkout simulado não envia e-mail. O webhook do ASAAS envia confirmação, vencimento ou estorno para o e-mail da conta, com plano, ciclo, valor e link de Meu plano.
 - [x] **Migration:** `20261111003931_AddPasswordResetTokens` aplicada em `localhost\SQLEXPRESS` / `Ofertio`.
 
+
+## 🔌 Sincronizar grupos só com a conexão pronta
+
+- [x] **Problema em produção:** sem UserBot autenticado, "Sincronizar" em `/integracoes/telegram/grupos/monitorados` mostrava "Sincronização iniciada!" e, segundos depois, "Falha na captura: UserBot desconectado". O catch-up era enfileirado sem checar a sessão MTProto.
+- [x] **Validação antes de tudo:** `MonitoredGroupService.SyncAsync` confere a conexão antes de chamar Bot API, Evolution ou o UserBot. Telegram exige ApiId/ApiHash e sessão MTProto. WhatsApp exige `ConnectionStatus = Connected`. Se faltar algo, devolve `Status=false` e `RequiresConnectionChannel`.
+- [x] **Aviso ao usuário:** a tela mostra um diálogo ("Telegram não configurado" / "WhatsApp não configurado") com o botão "Ir para Conexões", que abre `/integracoes/conexoes` na aba do canal. Não aparece toast de "iniciada".
+- [x] **Defesa extra:** `TelegramUserMonitorHost.EnqueueCatchUp` recusa usuário sem sessão e não marca o status como em andamento.
+- [x] **Testes:** `MonitoredGroupSyncRulesTests` cobre as mensagens de bloqueio e o link para a aba certa.

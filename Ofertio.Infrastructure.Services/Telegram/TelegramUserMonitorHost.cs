@@ -165,10 +165,18 @@ public sealed class TelegramUserMonitorHost : IAsyncDisposable
         }
     }
 
+    public bool HasUserBotSession(int userId) => userId > 0 && _sessions.HasSession(userId);
+
     public bool EnqueueCatchUp(int userId)
     {
         if (userId <= 0)
         {
+            return false;
+        }
+
+        if (!_sessions.HasSession(userId))
+        {
+            _logger.LogInformation("Catch-up UserBot não enfileirado: sessão MTProto inexistente. UserId={UserId}", userId);
             return false;
         }
 

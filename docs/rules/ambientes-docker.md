@@ -1,10 +1,12 @@
 ﻿# 🐳 Ambientes Docker: produção é a referência
 
-> Desenvolvimento e homologação rodam em Docker nesta máquina e seguem a produção (VPS) **o mais igual possível**. Assim, o que funciona localmente funciona na VPS, e cada diferença tem um motivo escrito.
+> A **homologação** roda em Docker nesta máquina e segue a produção (VPS) **o mais igual possível**. Assim, o que funciona na homologação funciona na VPS, e cada diferença tem um motivo escrito.
+>
+> O **desenvolvimento** saiu do Docker em 29/11/2026: roda no IIS local com SQL Express, para economizar memória ([`EXECUCAO_DESENVOLVIMENTO.md`](../EXECUCAO_DESENVOLVIMENTO.md), com a sua própria tabela de diferenças). Por isso, toda validação de paridade com a produção acontece na homologação, que a esteira publica a cada push na branch `homologacao`.
 
 ## 1. A produção define os valores
 
-A fonte é [`CONFIGURACAO_PRODUCAO_DOCKER.md`](../CONFIGURACAO_PRODUCAO_DOCKER.md) junto com o [`docker-compose.yml`](../../docker-compose.yml) da raiz, que é o compose da produção. Dev e homologação usam esse mesmo arquivo como base e **não o editam**.
+A fonte é [`CONFIGURACAO_PRODUCAO_DOCKER.md`](../CONFIGURACAO_PRODUCAO_DOCKER.md) junto com o [`docker-compose.yml`](../../docker-compose.yml) da raiz, que é o compose da produção. A homologação usa esse mesmo arquivo como base e **não o edita**.
 
 Igual nos três ambientes:
 
@@ -23,12 +25,12 @@ Igual nos três ambientes:
 
 As diferenças ficam nos arquivos de override, nunca na base:
 
-- [`docker-compose.local.yml`](../../docker-compose.local.yml): comum ao dev e à homologação.
+- [`docker-compose.local.yml`](../../docker-compose.local.yml): ajustes de máquina local (portas em `127.0.0.1`, limites de memória, Evolution). Hoje só a homologação o usa.
 - [`docker-compose.hml.yml`](../../docker-compose.hml.yml): só da homologação.
 
 Cada roteiro (`EXECUCAO_DESENVOLVIMENTO.md` e `EXECUCAO_HOMOLOGACAO.md`) tem uma tabela **"Diferenças em relação à produção"** com o motivo de cada linha. Diferença que não está na tabela é erro.
 
-Diferenças aceitas hoje: `ASPNETCORE_ENVIRONMENT`, domínio e certificado do Caddy (túnel Cloudflare), portas publicadas em `127.0.0.1`, limites de memória e Evolution API (WhatsApp). A edição Express do SQL Server **não** é diferença: a produção também usa `MSSQL_PID=Express`.
+Diferenças aceitas hoje na homologação: `ASPNETCORE_ENVIRONMENT`, domínio e certificado do Caddy (túnel Cloudflare), portas publicadas em `127.0.0.1`, limites de memória, Evolution API (WhatsApp) e ficar no ar só sob demanda (esteira). A edição Express do SQL Server **não** é diferença: a produção também usa `MSSQL_PID=Express`.
 
 O compose do git pode estar **à frente** da VPS em itens que [`CONFIGURACAO_PRODUCAO_DOCKER.md`](../CONFIGURACAO_PRODUCAO_DOCKER.md) exige e a VPS ainda não aplicou. Esses itens ficam na seção "Pendências na VPS" daquele documento, nunca como diferença local.
 
@@ -41,7 +43,7 @@ O compose do git pode estar **à frente** da VPS em itens que [`CONFIGURACAO_PRO
 ## 4. Segredos
 
 - Senhas, JWT, chave de criptografia e segredos OAuth ficam no `.env` (fora do git), como na VPS. O modelo versionado é o `.env.example`.
-- No desenvolvimento pelo Visual Studio, os segredos da API ficam em **user-secrets**, nunca em `appsettings*.json`.
+- No desenvolvimento, os segredos ficam no `.env.dev` (modelo `.env.dev.example`, gravado no `web.config` publicado no IIS) e, no Visual Studio, em **user-secrets**. Nunca em `appsettings*.json`.
 
 ## 5. Dados que não podem se perder
 

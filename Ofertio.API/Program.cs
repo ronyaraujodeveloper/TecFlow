@@ -12,6 +12,7 @@ using System.Text.Json.Serialization;
 using Ofertio.API.Middlewares;
 using Ofertio.API.Extensions;
 using Ofertio.API.Security;
+using Ofertio.API.Workers;
 using Ofertio.Infrastructure.Services.Master;
 using Ofertio.Business.Dto;
 using Ofertio.Business.Interfaces.Services;
@@ -90,20 +91,21 @@ builder.Services.Configure<HostOptions>(options =>
     options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.Ignore;
     options.ShutdownTimeout = TimeSpan.FromMinutes(2);
 });
-builder.Services.AddHostedService<Ofertio.API.Workers.WhatsAppBroadcastWorker>();
-builder.Services.AddHostedService<Ofertio.API.Workers.TelegramBroadcastWorker>();
-builder.Services.AddHostedService<Ofertio.API.Workers.TelegramUserMonitorWorker>();
-builder.Services.AddHostedService<Ofertio.API.Workers.OfferMiningWorker>();
-builder.Services.AddHostedService<Ofertio.API.Workers.JoinLinkHealthWorker>();
-builder.Services.AddHostedService<Ofertio.API.Workers.OfferIntelligenceWorker>();
-builder.Services.AddHostedService<Ofertio.API.Workers.PreFlightWorker>();
-builder.Services.AddHostedService<Ofertio.API.Workers.GlobalTrendingDealsWorker>();
-builder.Services.AddHostedService<Ofertio.API.Workers.ProductImageCleanupWorker>();
-builder.Services.AddHostedService<Ofertio.API.Workers.OfferRevalidationWorker>();
-builder.Services.AddHostedService<Ofertio.API.Workers.CouponReclassificationWorker>();
-builder.Services.AddHostedService<Ofertio.API.Workers.ProductTagBackfillWorker>();
-builder.Services.AddHostedService<Ofertio.API.Workers.DataPurgeWorker>();
-builder.Services.AddHostedService<Ofertio.API.Workers.TenantBillingWorker>();
+// Rotinas em segundo plano: ligadas por padrão; o dev local (IIS) desliga com BackgroundWorkers:Enabled=false.
+builder.Services.AddOfertioBackgroundWorker<Ofertio.API.Workers.WhatsAppBroadcastWorker>(builder.Configuration);
+builder.Services.AddOfertioBackgroundWorker<Ofertio.API.Workers.TelegramBroadcastWorker>(builder.Configuration);
+builder.Services.AddOfertioBackgroundWorker<Ofertio.API.Workers.TelegramUserMonitorWorker>(builder.Configuration);
+builder.Services.AddOfertioBackgroundWorker<Ofertio.API.Workers.OfferMiningWorker>(builder.Configuration);
+builder.Services.AddOfertioBackgroundWorker<Ofertio.API.Workers.JoinLinkHealthWorker>(builder.Configuration);
+builder.Services.AddOfertioBackgroundWorker<Ofertio.API.Workers.OfferIntelligenceWorker>(builder.Configuration);
+builder.Services.AddOfertioBackgroundWorker<Ofertio.API.Workers.PreFlightWorker>(builder.Configuration);
+builder.Services.AddOfertioBackgroundWorker<Ofertio.API.Workers.GlobalTrendingDealsWorker>(builder.Configuration);
+builder.Services.AddOfertioBackgroundWorker<Ofertio.API.Workers.ProductImageCleanupWorker>(builder.Configuration);
+builder.Services.AddOfertioBackgroundWorker<Ofertio.API.Workers.OfferRevalidationWorker>(builder.Configuration);
+builder.Services.AddOfertioBackgroundWorker<Ofertio.API.Workers.CouponReclassificationWorker>(builder.Configuration);
+builder.Services.AddOfertioBackgroundWorker<Ofertio.API.Workers.ProductTagBackfillWorker>(builder.Configuration);
+builder.Services.AddOfertioBackgroundWorker<Ofertio.API.Workers.DataPurgeWorker>(builder.Configuration);
+builder.Services.AddOfertioBackgroundWorker<Ofertio.API.Workers.TenantBillingWorker>(builder.Configuration);
 
 var jwtSection = builder.Configuration.GetSection("Jwt");
 // Sem valor no appsettings (segredo fora do git): vem do .env (Jwt__Key) ou dos user-secrets.
@@ -165,6 +167,12 @@ builder.Services.AddAuthentication(options =>
 });
 
 var app = builder.Build();
+
+if (!Ofertio.API.Workers.BackgroundWorkerRegistration.AllEnabledByDefault(app.Configuration))
+{
+    app.Logger.LogWarning(
+        "Rotinas em segundo plano desligadas (BackgroundWorkers:Enabled=false). Só rodam as religadas em BackgroundWorkers:Workers.");
+}
 
 app.UseOfertioTelemetry();
 app.UseMiddleware<ExceptionHandlingMiddleware>();

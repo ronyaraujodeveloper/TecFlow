@@ -62,14 +62,43 @@ public sealed class MonitoredGroupService : IMonitoredGroupService
         {
             var notes = new List<string>();
             var normalized = GroupOfferCaptureRules.NormalizeChannel(channel);
+            var syncWhatsApp = normalized is null || normalized == GroupOfferCaptureRules.WhatsAppChannel;
+            var syncTelegram = normalized is null || normalized == GroupOfferCaptureRules.TelegramChannel;
+
+            // Valida a conexão antes de qualquer chamada externa ou mensagem de "sincronização iniciada".
+            var whatsAppBlock = syncWhatsApp
+                ? await CheckChannelReadinessAsync(userId, GroupOfferCaptureRules.WhatsAppChannel, cancellationToken)
+                : null;
+            var telegramBlock = syncTelegram
+                ? await CheckChannelReadinessAsync(userId, GroupOfferCaptureRules.TelegramChannel, cancellationToken)
+                : null;
+            syncWhatsApp &= whatsAppBlock is null;
+            syncTelegram &= telegramBlock is null;
+            if (!syncWhatsApp && !syncTelegram)
+            {
+                var blockedChannel = telegramBlock is not null && normalized != GroupOfferCaptureRules.WhatsAppChannel
+                    ? GroupOfferCaptureRules.TelegramChannel
+                    : GroupOfferCaptureRules.WhatsAppChannel;
+                _logger.LogInformation(
+                    "Sincronização de grupos bloqueada: {Channel} não conectado. UserId={UserId}",
+                    blockedChannel,
+                    userId);
+                return new MonitoredGroupsResponseDto
+                {
+                    Status = false,
+                    Descricao = blockedChannel == GroupOfferCaptureRules.TelegramChannel ? telegramBlock! : whatsAppBlock!,
+                    RequiresConnectionChannel = blockedChannel
+                };
+            }
+
             var whatsOk = false;
             var telegramOk = false;
-            if (normalized is null || normalized == GroupOfferCaptureRules.WhatsAppChannel)
+            if (syncWhatsApp)
             {
                 whatsOk = await SyncWhatsAppIsolatedAsync(userId, notes, cancellationToken);
             }
 
-            if (normalized is null || normalized == GroupOfferCaptureRules.TelegramChannel)
+            if (syncTelegram)
             {
                 telegramOk = await SyncTelegramIsolatedAsync(userId, notes, cancellationToken);
             }
@@ -515,6 +544,32 @@ public sealed class MonitoredGroupService : IMonitoredGroupService
             .Select(group => group.First())
             .OrderBy(item => item.Name)
             .ToList();
+    }
+
+    private async Task<string?> CheckChannelReadinessAsync(
+        int userId,
+        string channel,
+        CancellationToken cancellationToken)
+    {
+        if (channel == GroupOfferCaptureRules.TelegramChannel)
+        {
+            var hasCredentials = await _context.TelegramIntegrations
+                .AsNoTracking()
+                .AnyAsync(item => item.UserId == userId
+                    && item.IsActive
+                    && item.UserBotApiId > 0
+                    && item.UserBotApiHash != null
+                    && item.UserBotApiHash != "", cancellationToken);
+            return MonitoredGroupSyncRules.ResolveTelegramBlock(
+                hasCredentials,
+                hasCredentials && _userBotHost.HasUserBotSession(userId));
+        }
+
+        var isConnected = await _context.WhatsAppIntegrations
+            .AsNoTracking()
+            .AnyAsync(item => item.UserId == userId
+                && item.ConnectionStatus == WhatsAppConnectionStatuses.Connected, cancellationToken);
+        return MonitoredGroupSyncRules.ResolveWhatsAppBlock(isConnected);
     }
 
     private async Task<bool> SyncWhatsAppIsolatedAsync(

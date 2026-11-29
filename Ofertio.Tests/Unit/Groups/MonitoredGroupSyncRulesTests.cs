@@ -72,4 +72,46 @@ public class MonitoredGroupSyncRulesTests
         Assert.Null(defaults.Store);
         Assert.Equal(0, defaults.ActiveCount(GroupOfferCaptureRules.OffersPageSize));
     }
+
+    [Fact]
+    public void ResolveTelegramBlock_ShouldExplainWhatIsMissing()
+    {
+        Assert.Equal(
+            MonitoredGroupSyncRules.TelegramNotConfiguredMessage,
+            MonitoredGroupSyncRules.ResolveTelegramBlock(hasUserBotCredentials: false, hasUserBotSession: false));
+        Assert.Equal(
+            MonitoredGroupSyncRules.TelegramUserBotNotAuthenticatedMessage,
+            MonitoredGroupSyncRules.ResolveTelegramBlock(hasUserBotCredentials: true, hasUserBotSession: false));
+        Assert.Null(MonitoredGroupSyncRules.ResolveTelegramBlock(hasUserBotCredentials: true, hasUserBotSession: true));
+    }
+
+    [Fact]
+    public void ResolveWhatsAppBlock_ShouldBlockOnlyWhenDisconnected()
+    {
+        Assert.Equal(
+            MonitoredGroupSyncRules.WhatsAppNotConnectedMessage,
+            MonitoredGroupSyncRules.ResolveWhatsAppBlock(isConnected: false));
+        Assert.Null(MonitoredGroupSyncRules.ResolveWhatsAppBlock(isConnected: true));
+    }
+
+    [Theory]
+    [InlineData(GroupOfferCaptureRules.TelegramChannel, "/integracoes/telegram")]
+    [InlineData("telegram", "/integracoes/telegram")]
+    [InlineData(GroupOfferCaptureRules.WhatsAppChannel, "/integracoes/whatsapp")]
+    [InlineData(null, "/integracoes/whatsapp")]
+    public void ConnectionsUrl_ShouldOpenTheChannelConnection(string? channel, string expected)
+    {
+        Assert.Equal(expected, MonitoredGroupSyncRules.ConnectionsUrl(channel));
+    }
+
+    [Theory]
+    [InlineData("?tab=telegram", "/integracoes/telegram")]
+    [InlineData("?telegram=1", "/integracoes/telegram")]
+    [InlineData("?tab=whatsapp", "/integracoes/whatsapp")]
+    [InlineData("", "/integracoes/whatsapp")]
+    [InlineData(null, "/integracoes/whatsapp")]
+    public void ConnectionsUrlFromLegacyQuery_ShouldKeepOldLinksWorking(string? query, string expected)
+    {
+        Assert.Equal(expected, MonitoredGroupSyncRules.ConnectionsUrlFromLegacyQuery(query));
+    }
 }

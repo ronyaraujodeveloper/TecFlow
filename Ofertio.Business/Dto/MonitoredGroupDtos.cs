@@ -162,6 +162,12 @@ public class MonitoredGroupsResponseDto
 
     /// <summary>True quando o Verificar trocou o preço exibido pelo preço à vista da página (Descricao traz o novo valor).</summary>
     public bool PriceUpdated { get; set; }
+
+    /// <summary>
+    /// Canal ("Telegram"/"WhatsApp") que precisa ser conectado antes de sincronizar. Quando preenchido,
+    /// a sincronização não foi iniciada e a UI deve levar o usuário para a Conexão do canal.
+    /// </summary>
+    public string? RequiresConnectionChannel { get; set; }
 }
 
 public class PrioritizeMonitoredMediaRequest

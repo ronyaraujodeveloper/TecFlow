@@ -174,7 +174,30 @@ public class MenuCatalogTests
         Assert.Equal(["mensageria", "canais", "integracoes", DefaultMenuCatalog.MyAccount], categories);
         var canais = tree.Single(node => node.Key == "canais");
         Assert.Equal(["whatsapp", "telegram"], canais.Children.Select(node => node.Key));
-        Assert.All(canais.Children, parent => Assert.Equal(2, parent.Children.Count));
+        Assert.All(canais.Children, parent => Assert.Equal(3, parent.Children.Count));
+    }
+
+    [Fact]
+    public void Catalog_ConnectionShouldLiveInsideEachChannel()
+    {
+        var tree = DefaultMenuCatalog.BuildDefaultTree();
+        var canais = tree.Single(node => node.Key == "canais");
+        var whatsapp = canais.Children.Single(node => node.Key == "whatsapp");
+        var telegram = canais.Children.Single(node => node.Key == "telegram");
+
+        Assert.Equal(
+            ["/integracoes/whatsapp/agendador", "/integracoes/whatsapp/grupos/monitorados", "/integracoes/whatsapp"],
+            whatsapp.Children.Select(node => node.Route));
+        Assert.Equal(
+            ["/integracoes/telegram/agendador", "/integracoes/telegram/grupos/monitorados", "/integracoes/telegram"],
+            telegram.Children.Select(node => node.Route));
+        Assert.Equal("Conexão WhatsApp", whatsapp.Children.Single(node => node.Key == DefaultMenuCatalog.WhatsAppConnection).Title);
+        Assert.Equal("Conexão Telegram", telegram.Children.Single(node => node.Key == DefaultMenuCatalog.TelegramConnection).Title);
+
+        var mensageria = tree.Single(node => node.Key == "mensageria");
+        Assert.DoesNotContain(mensageria.Children, node => node.Route == "/integracoes/conexoes");
+        Assert.All(DefaultMenuCatalog.RetiredKeys, key => Assert.Null(DefaultMenuCatalog.Find(key)));
+        Assert.Equal(["/integracoes/conexoes"], DefaultMenuCatalog.RouteAliases["/integracoes/whatsapp"]);
     }
 
     [Fact]

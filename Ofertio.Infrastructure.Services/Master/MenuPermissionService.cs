@@ -466,6 +466,8 @@ public sealed class MenuPermissionService : IMenuPermissionService
             changed = true;
         }
 
+        changed |= await RemoveRetiredItemsAsync(existing, cancellationToken);
+
         if (!changed)
         {
             return;
@@ -480,6 +482,38 @@ public sealed class MenuPermissionService : IMenuPermissionService
         {
             _context.ChangeTracker.Clear();
         }
+    }
+
+    /// <summary>
+    /// Apaga os itens de <see cref="DefaultMenuCatalog.RetiredKeys"/> e as permissões deles. Filhos (itens que o
+    /// Master moveu para dentro) sobem para o pai do item apagado. Não salva: quem chama decide.
+    /// </summary>
+    private async Task<bool> RemoveRetiredItemsAsync(List<MenuItem> existing, CancellationToken cancellationToken)
+    {
+        var retired = existing
+            .Where(item => DefaultMenuCatalog.RetiredKeys.Contains(item.Key, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+        if (retired.Count == 0)
+        {
+            return false;
+        }
+
+        var retiredIds = retired.Select(item => item.Id).ToList();
+        foreach (var item in retired)
+        {
+            foreach (var child in existing.Where(entry => entry.ParentId == item.Id))
+            {
+                child.ParentId = item.ParentId;
+                child.Touch();
+            }
+        }
+
+        var permissions = await _context.PlanMenuPermissions
+            .Where(permission => retiredIds.Contains(permission.MenuItemId))
+            .ToListAsync(cancellationToken);
+        _context.PlanMenuPermissions.RemoveRange(permissions);
+        _context.MenuItems.RemoveRange(retired);
+        return true;
     }
 
     private static List<int> Siblings(IEnumerable<MenuItem> items, int? parentId) =>

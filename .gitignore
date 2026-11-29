@@ -17,6 +17,9 @@ Ofertio.E2E/appsettings.*.local.json
 # Segredos: nunca versionar (auditoria S23). O .env.example é o único modelo versionado.
 .env.*
 !.env.example
+!.env.dev.example
+# Esteira da homologação: logs e marcador do commit publicado (pasta C:\Programacao\Tecso.Ofertio.Homologacao)
+/logs/
 secrets.json
 appsettings.*.local.json
 *.pem

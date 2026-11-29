@@ -85,8 +85,15 @@ try {
     $dockerOk = ($LASTEXITCODE -eq 0)
     $ErrorActionPreference = 'Stop'
     if (-not $dockerOk) {
-        $exe = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
-        if (-not (Test-Path $exe)) { throw "Docker Desktop não encontrado em $exe." }
+        # Instalação para todos (Program Files) ou só para o usuário (AppData\Local\Programs, o caso desta máquina).
+        $candidatos = @(
+            (Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'),
+            (Join-Path $env:LOCALAPPDATA 'Programs\DockerDesktop\Docker Desktop.exe')
+        )
+        $cli = (Get-Command docker -ErrorAction SilentlyContinue).Source   # ...\resources\bin\docker.exe
+        if ($cli) { $candidatos += Join-Path (Split-Path (Split-Path (Split-Path $cli))) 'Docker Desktop.exe' }
+        $exe = $candidatos | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+        if (-not $exe) { throw "Docker Desktop não encontrado. Procurado em: $($candidatos -join '; ')" }
         Write-Log "Abrindo o Docker Desktop..."
         Start-Process -FilePath $exe
         $limite = (Get-Date).AddMinutes(5)

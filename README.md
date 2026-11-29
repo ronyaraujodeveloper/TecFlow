@@ -66,22 +66,23 @@ dotnet ef migrations add <Nome> --project .\Ofertio.Data\Ofertio.Data.csproj --s
 dotnet ef database update --project .\Ofertio.Data\Ofertio.Data.csproj --startup-project .\Ofertio.API\Ofertio.API.csproj --context AppDbContext
 ```
 
-## 🐳 Ambientes (Docker)
+## 🐳 Ambientes e branches
 
-Os três ambientes usam o mesmo [`docker-compose.yml`](./docker-compose.yml) (o da produção). Dev e homologação acrescentam overrides com as diferenças documentadas ([regra](./docs/rules/ambientes-docker.md)).
+Fluxo: a tarefa nasce da `main` → é publicada no **dev** (IIS local) → merge na branch **`homologacao`** + push (a esteira publica sozinha o Docker de `dev.ofertio.com.br`) → depois de validada, a **tarefa** vai para a **`main`** → deploy na VPS + tag `vAAAA.MM.DD`.
 
-| Ambiente | Roteiro | Onde roda | Compose |
+Homologação e produção usam o mesmo [`docker-compose.yml`](./docker-compose.yml) (o da produção), com as diferenças documentadas ([regra](./docs/rules/ambientes-docker.md)). O dev roda sem Docker, de propósito, para ser leve.
+
+| Ambiente | Roteiro | Onde roda | Como atualiza |
 |---|---|---|---|
-| Desenvolvimento | [`EXECUCAO_DESENVOLVIMENTO.md`](./docs/EXECUCAO_DESENVOLVIMENTO.md) | infra em Docker + API/WebUi no Visual Studio | `-f docker-compose.yml -f docker-compose.local.yml` |
-| Homologação | [`EXECUCAO_HOMOLOGACAO.md`](./docs/EXECUCAO_HOMOLOGACAO.md) | tudo em Docker nesta máquina (`dev.ofertio.com.br`) | `+ -f docker-compose.hml.yml --profile app` |
-| Produção | [`EXECUCAO_PRODUCAO.md`](./docs/EXECUCAO_PRODUCAO.md) ([configuração](./docs/CONFIGURACAO_PRODUCAO_DOCKER.md)) | VPS | `-f docker-compose.yml` |
+| Desenvolvimento | [`EXECUCAO_DESENVOLVIMENTO.md`](./docs/EXECUCAO_DESENVOLVIMENTO.md) | IIS local (`localhost:8101` API, `:8102` WebUi) + SQL Express | `.\Publicar-Desenvolvimento-IIS.ps1` |
+| Homologação | [`EXECUCAO_HOMOLOGACAO.md`](./docs/EXECUCAO_HOMOLOGACAO.md) | Docker nesta máquina (`dev.ofertio.com.br`), desligado por padrão | push na branch `homologacao` (esteira agendada) |
+| Produção | [`EXECUCAO_PRODUCAO.md`](./docs/EXECUCAO_PRODUCAO.md) ([configuração](./docs/CONFIGURACAO_PRODUCAO_DOCKER.md)) | VPS | merge da tarefa na `main` + deploy |
 
-Portas locais: SQL Server `127.0.0.1,1433` · RabbitMQ `5672` / painel `15672` · Evolution (WhatsApp) `8080` · API (VS) `7001` · WebUi (VS) `7002` · homologação via Caddy `80` e `7002` (túnel Cloudflare).
+Portas locais: dev no IIS `8101`/`8102` · homologação via Caddy `80` e `7002` (túnel Cloudflare) · SQL Server da homologação `127.0.0.1,1433` · RabbitMQ `5672` / painel `15672` · Evolution (WhatsApp) `8080`.
 
-- Segredos no `.env` (modelo `.env.example`) e, no Visual Studio, em user-secrets.
+- Segredos: `.env.dev` no dev (modelo `.env.dev.example`), `.env` na homologação e na VPS (modelo `.env.example`), user-secrets no Visual Studio.
 - Nunca rode `docker compose down -v`: apaga banco, chaves, uploads e sessão do WhatsApp.
-- Logs: `docker logs ofertio-api --tail 80` (idem `ofertio-webui`, `ofertio-evolution`).
-- O roteiro antigo de IIS está em [`docs/arquivo/EXECUCAO_HOMOLOGACAO_IIS.md`](./docs/arquivo/EXECUCAO_HOMOLOGACAO_IIS.md).
+- Logs da homologação: `docker logs ofertio-api --tail 80` (idem `ofertio-webui`, `ofertio-evolution`) e `C:\Programacao\Tecso.Ofertio.Homologacao\logs\`.
 
 ---
 

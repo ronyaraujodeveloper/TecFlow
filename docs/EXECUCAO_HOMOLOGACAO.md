@@ -1,125 +1,177 @@
-﻿# Roteiro de homologação (Docker)
+﻿# Roteiro de homologação (Docker sob demanda)
 
-> Instruções para o agente. Execute as fases em sequência quando o usuário pedir para finalizar uma etapa, publicar a homologação ou rodar este arquivo. *"Rode completo de ponta a ponta sem interrupções."*
+> Instruções para o agente. Quando o usuário pedir para **publicar a homologação** ou **entregar uma tarefa para homologação**, faça a fase 5: merge da tarefa na branch `homologacao` + `git push`. A esteira faz o resto. Não rode o `Publicar-Homologacao-Docker.ps1` na pasta de trabalho. A publicação manual existe só como contingência (fase 6), e sempre na pasta da homologação.
 
-A homologação (`https://dev.ofertio.com.br`) roda **inteira em Docker nesta máquina**, com o mesmo compose da produção mais dois overrides. O roteiro antigo, de IIS + SQLEXPRESS, está arquivado em [`arquivo/EXECUCAO_HOMOLOGACAO_IIS.md`](./arquivo/EXECUCAO_HOMOLOGACAO_IIS.md). O IIS do Windows 10 Home aceitava só 3 requisições simultâneas, e cada aba do Blazor segura uma conexão, por isso a terceira aba travava.
+A homologação (`https://dev.ofertio.com.br`) roda **em Docker nesta máquina**, com o mesmo compose da produção mais dois overrides. Ela fica **desligada por padrão**. Uma tarefa agendada do Windows (a *esteira*) vigia a branch `homologacao` e, quando chega commit novo, abre o Docker e publica.
 
-Regra obrigatória: [`rules/ambientes-docker.md`](./rules/ambientes-docker.md). Roteiros irmãos: [`EXECUCAO_DESENVOLVIMENTO.md`](./EXECUCAO_DESENVOLVIMENTO.md) e [`EXECUCAO_PRODUCAO.md`](./EXECUCAO_PRODUCAO.md).
+```
+tarefa (feat/xyz) ──merge + push──► homologacao ──► esteira (a cada 3 min): git fetch
+                                                       └─ commit novo? abre o Docker → publica → notificação
+```
 
-Atalho para as fases 1 a 4: `.\Publicar-Homologacao-Docker.ps1` (ou `-SemTestes`).
+| O quê | Onde |
+|---|---|
+| Pasta da esteira | `C:\Programacao\Tecso.Ofertio.Homologacao` (clone só para a esteira; não edite nada nela) |
+| Commit publicado | `C:\Programacao\Tecso.Ofertio.Homologacao\logs\publicado.txt` |
+| Log de cada publicação | `C:\Programacao\Tecso.Ofertio.Homologacao\logs\AAAA-MM-DD_HHmm_<commit>.log` |
+| Último commit que falhou | `logs\falhou.txt` (a esteira não tenta de novo até chegar outro commit) |
+| Tarefa agendada | `Ofertio - Esteira da homologacao` (`taskschd.msc`) |
+
+Regra obrigatória: [`rules/ambientes-docker.md`](./rules/ambientes-docker.md). Roteiros irmãos: [`EXECUCAO_DESENVOLVIMENTO.md`](./EXECUCAO_DESENVOLVIMENTO.md) (IIS local) e [`EXECUCAO_PRODUCAO.md`](./EXECUCAO_PRODUCAO.md).
 
 > **Conceito Docker: imagem x container.** A *imagem* é o pacote gerado pelo `docker compose build` (SO mínimo + .NET + a aplicação publicada). O *container* é a imagem em execução. Publicar = gerar imagens novas e recriar os containers; os volumes (banco, uploads, chaves) continuam.
 
 ## Fase 0 — Pré-requisitos (uma vez)
 
-Os mesmos da fase 0 do [`EXECUCAO_DESENVOLVIMENTO.md`](./EXECUCAO_DESENVOLVIMENTO.md): Docker Desktop, `.wslconfig`, `.env`, user-secrets da API e banco restaurado. Além disso:
+1. **Docker Desktop** instalado, com WSL2. Em Settings → General, **desligue** "Start Docker Desktop when you sign in" (quem abre o Docker é a esteira) e ligue o "Resource Saver".
+2. **Limite de recursos** em `%USERPROFILE%\.wslconfig` (depois rode `wsl --shutdown`):
 
-- O `.env` precisa de `WEBHOOK_SECRET` (o compose não sobe sem ele). Os segredos não ficam mais nos `appsettings*.json`; o valor antigo de homologação foi retirado do git. Ao gerar um novo, registre de novo o webhook do Telegram e o da Evolution (item C4 do [roteiro de segredos](./auditoria/ROTEIRO_BACKUP_E_SEGREDOS.md)).
-
-- Os sites e pools do IIS (`Ofertio.API`, `Ofertio.WebUi`, `Default Web Site`) ficam **parados**, porque o Caddy usa as portas 80 e 7002:
-
-```powershell
-Import-Module WebAdministration
-Stop-Website -Name "Ofertio.API"; Stop-Website -Name "Ofertio.WebUi"; Stop-Website -Name "Default Web Site"
-Stop-WebAppPool -Name "OfertioApiPool"; Stop-WebAppPool -Name "OfertioWebUiPool"
+```ini
+[wsl2]
+memory=5GB
+processors=2
+swap=2GB
 ```
 
-- **Reinício do PC:** o serviço do IIS (`W3SVC`) precisa ficar com **início Manual**, e o Docker Desktop precisa iniciar com o Windows. Em 23/11/2026, depois de um reinício, o IIS subiu sozinho, pegou as portas 80/7002, e o dev.ofertio.com.br passou a servir a versão antiga (404 nas APIs novas). O Docker Desktop não tinha subido.
-  - PowerShell **como administrador**: `Set-Service W3SVC -StartupType Manual`
-  - Docker Desktop → Settings → General → **Start Docker Desktop when you sign in to your computer**
-  - Se acontecer de novo: `Stop-Service W3SVC` e abrir o Docker Desktop. Os containers voltam sozinhos (`restart: always`).
+3. **Pasta da esteira** (clone separado da pasta de trabalho):
 
-- **Acesso público pelo túnel do Cloudflare:** `dev.ofertio.com.br` → Cloudflare → `cloudflared` → `https://127.0.0.1:7002` (config em `%USERPROFILE%\.cloudflared\config.yml`, túnel `9d81a4d1…`, `noTLSVerify`). O Caddy atende a 7002 (`HML_HTTPS_PORT=7002` no `.env`) com certificado interno; o certificado público é do Cloudflare.
+```powershell
+git clone -b homologacao https://github.com/ronyaraujodeveloper/TecFlow.git C:\Programacao\Tecso.Ofertio.Homologacao
+Copy-Item C:\Programacao\Tecso.AutomacaoCusor\.env C:\Programacao\Tecso.Ofertio.Homologacao\.env
+```
 
-  **O túnel é um serviço do Windows** (configurado em 23/11/2026) e sobe sozinho com o PC. Se o domínio responder **530**, confira `Get-Service cloudflared`. Para reconfigurar, use um PowerShell **como administrador**. O `--%` é obrigatório: sem ele, o PowerShell quebra as aspas no `(x86)`.
+   O `.env` não vai para o git; o modelo é o `.env.example`. Ele precisa de `WEBHOOK_SECRET` (o compose não sobe sem ela). Ao gerar um novo, registre de novo o webhook do Telegram e o da Evolution (item C4 do [roteiro de segredos](./auditoria/ROTEIRO_BACKUP_E_SEGREDOS.md)).
+
+   O compose tem `name: ofertio` fixo: os containers e volumes (`ofertio_sqlserver_data`, `ofertio_api_appdata`, `ofertio_uploads`, `ofertio_evolution_pg`) são os mesmos, seja qual for a pasta de onde o compose roda.
+
+4. **Tarefa agendada:**
+
+```powershell
+C:\Programacao\Tecso.Ofertio.Homologacao\Registrar-TarefaHomologacao.ps1
+```
+
+5. **IIS:** os sites do dev (`Ofertio.Dev.API` 8101 e `Ofertio.Dev.WebUi` 8102) **não disputam porta** com o Caddy (80 e 7002). O serviço `W3SVC` pode ficar em início **automático**. Nenhum site do IIS pode usar a 80 ou a 7002. (Histórico: em 23/11/2026, o IIS antigo, nessas portas, subiu antes do Docker e o domínio serviu a versão velha.)
+
+6. **Acesso público pelo túnel do Cloudflare:** `dev.ofertio.com.br` → Cloudflare → `cloudflared` → `https://127.0.0.1:7002` (config em `%USERPROFILE%\.cloudflared\config.yml`, túnel `9d81a4d1…`, `noTLSVerify`). O Caddy atende a 7002 (`HML_HTTPS_PORT=7002` no `.env`) com certificado interno; o certificado público é do Cloudflare.
+
+   **Com o Docker fechado, o domínio responde erro (502).** É o esperado: a homologação está desligada.
+
+   **O túnel é um serviço do Windows** (configurado em 23/11/2026) e sobe sozinho com o PC. Se o domínio responder **530** com o Docker no ar, confira `Get-Service cloudflared`. Para reconfigurar, use um PowerShell **como administrador**. O `--%` é obrigatório: sem ele, o PowerShell quebra as aspas no `(x86)`.
 
 ```powershell
 sc.exe --% config cloudflared binPath= "\"C:\Program Files (x86)\cloudflared\cloudflared.exe\" tunnel --config \"C:\Users\rony_\.cloudflared\config.yml\" --protocol http2 run"
 Restart-Service cloudflared
 ```
 
-  Se o serviço travar em "Aguardando que o serviço seja parado": Ctrl + C e `Stop-Process -Id (Get-CimInstance Win32_Service -Filter "Name='cloudflared'").ProcessId -Force`. Para uma emergência, sem o serviço: `& "C:\Program Files (x86)\cloudflared\cloudflared.exe" tunnel --config "$env:USERPROFILE\.cloudflared\config.yml" run` (só funciona com a janela aberta).
+   Se o serviço travar em "Aguardando que o serviço seja parado": Ctrl + C e `Stop-Process -Id (Get-CimInstance Win32_Service -Filter "Name='cloudflared'").ProcessId -Force`. Para uma emergência, sem o serviço: `& "C:\Program Files (x86)\cloudflared\cloudflared.exe" tunnel --config "$env:USERPROFILE\.cloudflared\config.yml" run` (só funciona com a janela aberta).
 
-## Fase 1 — Encoding, build e testes
+## Fase 1 a 4 — O que a esteira executa
 
-```powershell
-$WarningPreference = 'SilentlyContinue'; .\NormalizarEncodingPrecoce.ps1 *> $null
-dotnet build -c Release
-dotnet test .\Ofertio.Tests\Ofertio.Tests.csproj -c Release --no-build
-```
+A cada 3 minutos, o [`Vigiar-Homologacao.ps1`](../Vigiar-Homologacao.ps1) faz `git fetch`. Sem commit novo em `origin/homologacao`, ele sai sem ligar nada. Com commit novo:
 
-## Fase 2 — Build das imagens e subida
+1. Abre o Docker Desktop, se estiver fechado, e espera até 5 min o `docker info` responder.
+2. Alinha a pasta: `git reset --hard` + `git checkout -B homologacao origin/homologacao` + `git clean -fd` (sem `-x`: o `.env` e o `logs\` ficam).
+3. Roda o [`Publicar-Homologacao-Docker.ps1`](../Publicar-Homologacao-Docker.ps1), nesta ordem:
+   1. confere que a árvore está limpa (publica só commit);
+   2. encoding, `dotnet build -c Release` e testes;
+   3. `docker compose build api webui` (os containers em execução não mudam);
+   4. `docker compose up -d sqlserver` e espera o banco responder;
+   5. **se houver migration pendente:** backup `Ofertio-pre-hml.bak` e `dotnet ef database update`. **Se a migration falhar, para aqui:** a API e a WebUi antigas continuam no ar;
+   6. `docker compose up -d` (recria só o que mudou);
+   7. smoke test (WebUi `200`, API `401` sem login) e grava o commit em `logs\publicado.txt`.
+4. Mostra uma notificação do Windows: **"Homologação pronta"** ou **"Homologação FALHOU"** (com o caminho do log).
 
-```powershell
-$c = '-f','docker-compose.yml','-f','docker-compose.local.yml','-f','docker-compose.hml.yml','--profile','app'
-docker compose @c build api webui
-docker compose @c up -d
-```
+A migration roda **antes** de subir a API nova. Assim, a API nova nunca fica no ar com o banco antigo.
 
 O build usa `DOTNET_NUGET_SIGNATURE_VERIFICATION=false` e o `nuget.config` da raiz, igual à VPS (Refit `NU3012`).
 
-## Fase 3 — Migrations incrementais no banco `Ofertio`
+O banco da homologação é **só dela** (volume `ofertio_sqlserver_data`). O desenvolvimento usa o SQLEXPRESS do Windows. Não rode `dotnet ef database update` em base vazia e não recrie o volume `sqlserver_data` se a migration falhar: leia o log, corrija com uma **migration nova** e entregue de novo.
 
-```powershell
-$sql = (Get-Content .env | Where-Object { $_ -like 'SQL_CONNECTION=*' }) -replace '^SQL_CONNECTION=', ''
-$env:ConnectionStrings__DefaultConnection = $sql -replace 'Server=sqlserver,1433', 'Server=127.0.0.1,1433'   # o dotnet ef não lê user-secrets
-$env:Encryption__Key = (Get-Content .env | Where-Object { $_ -like 'ENCRYPTION_KEY=*' }) -replace '^ENCRYPTION_KEY=', ''   # não fica mais no appsettings.json
-$env:ASPNETCORE_ENVIRONMENT = 'Development'
-dotnet ef database update --project .\Ofertio.Data\Ofertio.Data.csproj --startup-project .\Ofertio.API\Ofertio.API.csproj --context AppDbContext
-docker compose @c restart api
-```
+### Verificação (depois da notificação)
 
-O banco é o mesmo do desenvolvimento. Não rode `dotnet ef database update` em base vazia e não recrie o volume `sqlserver_data` se o comando falhar.
-
-## Fase 4 — Verificação (smoke test)
-
-```powershell
-docker compose @c ps --format "table {{.Name}}\t{{.Status}}"
-(Invoke-WebRequest http://localhost/ -UseBasicParsing).StatusCode
-docker stats --no-stream
-```
-
-O esperado:
-
-- Os 7 containers em `Up`, sem reinício em loop: `ofertio-db`, `ofertio-rabbitmq`, `ofertio-api`, `ofertio-webui`, `ofertio-caddy`, `ofertio-evolution` e `ofertio-evolution-db`.
-- `http://localhost/` e `https://dev.ofertio.com.br/` respondem `200`.
-- **5 ou mais abas** (cliente, master, visitante) navegam ao mesmo tempo.
-- **WhatsApp:** `.\Alternar-WebhookWhatsApp.ps1 -Ambiente hml` já aplicado; `/integracoes/whatsapp` (Canais › WhatsApp › Conexão WhatsApp) mostra a instância conectada; uma mensagem com link é convertida e respondida.
+- `https://dev.ofertio.com.br/` responde `200` e mostra a mudança.
+- **5 ou mais abas** (cliente, master, visitante) navegam ao mesmo tempo. É aqui que se testa concorrência, porque o IIS do dev aceita só 3 requisições simultâneas.
+- **WhatsApp:** `/integracoes/whatsapp` (Canais › WhatsApp › Conexão WhatsApp) mostra a instância conectada; uma mensagem com link é convertida e respondida.
 - **Telegram:** o UserBot conecta com a sessão do volume, e o webhook do bot fica registrado em `https://dev.ofertio.com.br`.
+- **Comentários de redes sociais** (RabbitMQ): só funcionam aqui; no dev, o RabbitMQ fica desligado.
 - `docker logs ofertio-api --tail 50` sem erro de banco, RabbitMQ ou Data Protection.
-- `docker stats`: total perto de 2,5 a 3,5 GB.
+- `docker stats --no-stream`: total perto de 2,5 a 3,5 GB.
 
-Se um container reiniciar, leia `docker logs <nome> --tail 80` antes de mudar qualquer coisa.
+Se a esteira falhar, leia o log indicado na notificação. Se um container reiniciar, leia `docker logs <nome> --tail 80` antes de mudar qualquer coisa.
 
-## Fase 5 — Governança de código e Git
+## Fase 5 — Entregar uma tarefa para homologação
 
-1. Analise o `git status` / `git diff` do ciclo.
-2. Faça o commit no padrão Conventional Commits (ex.: `feat(links): adiciona suporte a unshorten do promoby.me`). Não inclua `.env`, `.bak`, `*.pfx` nem `App_Data`.
-3. Envie:
+Na pasta de trabalho, com a tarefa commitada:
 
 ```powershell
-git push origin main
+git switch homologacao
+git pull
+git merge --no-ff feat/xyz
+git push origin homologacao
+git switch feat/xyz
 ```
+
+Em até ~3 minutos chega a notificação. A ida para a produção é **merge da tarefa na `main`** ([`EXECUCAO_PRODUCAO.md`](./EXECUCAO_PRODUCAO.md), fase 1), não da `homologacao`, que pode ter tarefas ainda não aprovadas.
+
+**Realinhar a `homologacao` com a `main`** (quando ela acumular tarefas recusadas ou abandonadas). É a única branch em que reescrever o histórico é permitido:
+
+```powershell
+git switch homologacao
+git fetch origin
+git reset --hard origin/main
+git push --force-with-lease origin homologacao
+```
+
+Depois, faça de novo o merge das tarefas que ainda estão em teste. A esteira publica o resultado.
+
+## Fase 6 — Desligar e contingência
+
+**Desligar ao terminar os testes** (libera a memória do Docker):
+
+```powershell
+C:\Programacao\Tecso.Ofertio.Homologacao\Parar-Homologacao.ps1
+```
+
+`stop` só desliga os containers; os volumes continuam. O script também fecha o Docker Desktop e roda `wsl --shutdown` (que desliga também outras distribuições WSL abertas). Para religar sem commit novo, abra o Docker Desktop: os containers sobem sozinhos (`restart: always`).
+
+**Publicar de novo o mesmo commit** (por exemplo, depois de corrigir o `.env` ou quando a última tentativa falhou):
+
+```powershell
+C:\Programacao\Tecso.Ofertio.Homologacao\Vigiar-Homologacao.ps1 -Forcar
+```
+
+**Publicação manual** (contingência, com o Docker aberto), sempre na pasta da esteira:
+
+```powershell
+cd C:\Programacao\Tecso.Ofertio.Homologacao
+.\Publicar-Homologacao-Docker.ps1            # ou -SemTestes
+```
+
+> **Conceito Docker: `stop` x `down` x `down -v`.** `stop` só desliga os containers. `down` apaga os containers, mas mantém os volumes. **`down -v` apaga também os volumes, ou seja, o banco.** Não use `-v`.
 
 ## Diferenças em relação à produção
 
 | Item | Produção | Homologação | Motivo |
 |---|---|---|---|
+| Quando está no ar | sempre | só depois de um push na `homologacao`, até o `Parar-Homologacao.ps1` | economizar memória na máquina local |
 | `ASPNETCORE_ENVIRONMENT` | `Production` | `Homologacao` | carrega `appsettings.Homologacao.json` (sandbox, URLs de teste) |
 | Domínio do Caddy | `ofertio.com.br` | `dev.ofertio.com.br` + `:80` local | outro DNS; `:80` para `http://localhost` |
 | Certificado | Let's Encrypt emitido pelo Caddy | `tls internal`; o público é do Cloudflare | o tráfego chega pelo túnel `cloudflared`, e o Let's Encrypt não alcança a máquina |
 | Portas do Caddy no host | `80/443` | `80` e `7002` (`HML_HTTP_PORT` / `HML_HTTPS_PORT`) | o túnel aponta para `https://127.0.0.1:7002` |
 | Cabeçalhos de proxy | Caddy é a borda | `trusted_proxies private_ranges` no Caddy | preserva o `X-Forwarded-Proto=https` do Cloudflare |
-| Portas do banco e RabbitMQ | só rede interna | também em `127.0.0.1` | SSMS e API do Visual Studio |
+| Portas do banco e RabbitMQ | só rede interna | também em `127.0.0.1` | SSMS (`127.0.0.1,1433`) e painel do RabbitMQ |
+| Migrations | script idempotente aplicado com `sqlcmd` | `dotnet ef database update` pela esteira, com `.bak` antes | a esteira roda no Windows, com o SDK |
 | Memória do SQL Server | sem teto (Express nos dois) | `MSSQL_MEMORY_LIMIT_MB=1536` | máquina de 16 GB |
 | Limites de memória | sem limite | `mem_limit` por serviço + `DOTNET_gcServer=0` | Docker limitado a 5 GB |
 | Evolution API (WhatsApp) | não documentada na VPS | `ofertio-evolution` v2.3.7 + Postgres 15 | integração WhatsApp |
 | URLs públicas da API | appsettings de produção | `Telegram__WebhookBaseUrl`, `Ofertio__ShortLinks__PublicBaseUrl`, `Email__PublicBaseUrl` = `https://dev.ofertio.com.br` | domínio de homologação |
-| Banco | `Ofertio` só da produção | `Ofertio` compartilhado com o desenvolvimento | um SQL Server local só |
+| Banco | `Ofertio` só da produção | `Ofertio` só da homologação (o dev usa o SQLEXPRESS) | cada ambiente com o seu banco |
 
 ## O que não fazer
 
+- Não editar, commitar nem deixar arquivo dentro de `C:\Programacao\Tecso.Ofertio.Homologacao`: a esteira faz `reset --hard` e `clean -fd` e apaga o que estiver lá (exceto `.env` e `logs\`).
+- Não editar uma migration que já chegou na `homologacao`: o banco da hml já a aplicou. Para corrigir, crie uma migration nova.
 - Não rodar `docker compose down -v` nem apagar os volumes `ofertio_sqlserver_data`, `ofertio_api_appdata`, `ofertio_uploads` e `ofertio_evolution_pg`.
 - Não editar `docker-compose.yml` para resolver algo da homologação. Use `docker-compose.hml.yml` e registre a diferença acima.
-- Não religar o IIS com o Docker no ar: os dois disputam as portas.
+- Não usar as portas 80 e 7002 em sites do IIS.
 - Não usar este roteiro para a produção. Produção é [`EXECUCAO_PRODUCAO.md`](./EXECUCAO_PRODUCAO.md), na VPS.

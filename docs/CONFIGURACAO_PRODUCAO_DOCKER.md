@@ -2,7 +2,7 @@
 
 Referência do que a VPS precisa para a API e a WebUi conversarem sem alterar o ambiente local. O roteiro de publicação está em [`EXECUCAO_PRODUCAO.md`](./EXECUCAO_PRODUCAO.md).
 
-Este documento é a **referência dos ambientes locais**. Desenvolvimento e homologação usam o mesmo `docker-compose.yml` com overrides e seguem a regra [`rules/ambientes-docker.md`](./rules/ambientes-docker.md). Ao mudar algo aqui, revise [`EXECUCAO_DESENVOLVIMENTO.md`](./EXECUCAO_DESENVOLVIMENTO.md) e [`EXECUCAO_HOMOLOGACAO.md`](./EXECUCAO_HOMOLOGACAO.md) no mesmo commit.
+Este documento é a **referência dos ambientes locais**. A homologação usa o mesmo `docker-compose.yml` com overrides e segue a regra [`rules/ambientes-docker.md`](./rules/ambientes-docker.md). Ao mudar algo aqui, revise [`EXECUCAO_HOMOLOGACAO.md`](./EXECUCAO_HOMOLOGACAO.md) no mesmo commit (e [`EXECUCAO_DESENVOLVIMENTO.md`](./EXECUCAO_DESENVOLVIMENTO.md), que roda no IIS sem Docker, se a mudança for de configuração da aplicação).
 
 ## Onde roda
 

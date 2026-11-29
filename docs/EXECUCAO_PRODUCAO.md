@@ -16,27 +16,37 @@ C="-f /var/www/ofertio/docker-compose.yml --project-directory /var/www/ofertio"
 
 ## Fase 1 — Código local
 
-1. Confira `git status`. Se a árvore estiver limpa, siga para a fase 2.
-2. Se houver alterações da entrega, faça o commit no padrão Conventional Commits. Não inclua `.env`, `*.pfx`, `App_Data` nem segredo.
-3. Envie a branch que a VPS acompanha (`main`, salvo outra indicação do usuário):
+**Pré-requisito:** a tarefa já foi **validada na homologação**. O commit dela precisa estar contido no que a esteira publicou (`C:\Programacao\Tecso.Ofertio.Homologacao\logs\publicado.txt`; ver [`EXECUCAO_HOMOLOGACAO.md`](./EXECUCAO_HOMOLOGACAO.md)). Não publique a homologação nesta fase: ela já deve ter validado este código.
+
+1. Confira `git status` na pasta de trabalho. Não inclua `.env`, `.env.dev`, `*.pfx`, `App_Data` nem segredo.
+2. Leve a **tarefa** (não a branch `homologacao`, que pode ter outras tarefas ainda em teste) para a `main`, que é a branch que a VPS acompanha:
 
 ```powershell
+git switch main
+git pull
+git merge --no-ff feat/xyz
 git push origin main
 ```
 
-4. Se houver migrations novas desde a última aplicada na produção, gere o script idempotente e versione em `scripts/producao/`:
+3. Confira se o CI da `main` ficou verde (aba Actions do GitHub). Se ficou vermelho, corrija antes de seguir.
+4. Se houver migrations novas desde a última aplicada na produção, gere o script idempotente e versione em `scripts/producao/`. Os valores vêm do `.env` da **pasta da homologação**, porque a pasta de trabalho não tem mais `.env` (o dev usa o `.env.dev`):
 
 ```powershell
-$sql = (Get-Content .env | Where-Object { $_ -like 'SQL_CONNECTION=*' }) -replace '^SQL_CONNECTION=', ''
-$env:ConnectionStrings__DefaultConnection = $sql -replace 'Server=sqlserver,1433', 'Server=127.0.0.1,1433'
-$env:Encryption__Key = (Get-Content .env | Where-Object { $_ -like 'ENCRYPTION_KEY=*' }) -replace '^ENCRYPTION_KEY=', ''   # não fica mais no appsettings.json
+$envHml = 'C:\Programacao\Tecso.Ofertio.Homologacao\.env'
+$env:ConnectionStrings__DefaultConnection = ((Get-Content $envHml | Where-Object { $_ -like 'SQL_CONNECTION=*' }) -replace '^SQL_CONNECTION=', '') -replace 'Server=sqlserver,1433', 'Server=127.0.0.1,1433'
+$env:Encryption__Key = (Get-Content $envHml | Where-Object { $_ -like 'ENCRYPTION_KEY=*' }) -replace '^ENCRYPTION_KEY=', ''   # não fica no appsettings.json
 $env:ASPNETCORE_ENVIRONMENT = 'Development'
 dotnet ef migrations script <UltimaMigrationDaProducao> --idempotent --output .\scripts\producao\migrations-pendentes-<de>-ate-<ate>.sql --project .\Ofertio.Data\Ofertio.Data.csproj --startup-project .\Ofertio.API\Ofertio.API.csproj --context AppDbContext
 ```
 
-Teste o script no banco local antes (fase 3 do [`EXECUCAO_DESENVOLVIMENTO.md`](./EXECUCAO_DESENVOLVIMENTO.md)): como lá já está tudo aplicado, ele precisa rodar sem erro e sem alterar nada. Bloco de `migrationBuilder.Sql` que cita coluna removida depois precisa estar dentro de `EXEC(N'...')`, senão o script idempotente falha na compilação.
+Teste o script no **banco da homologação** antes (container `ofertio-db`, igual ao da produção; o Docker precisa estar aberto). Como lá a esteira já aplicou tudo, ele precisa rodar sem erro e sem alterar nada:
 
-Não rode [`EXECUCAO_HOMOLOGACAO.md`](./EXECUCAO_HOMOLOGACAO.md) nesta publicação. A homologação roda em Docker na máquina local, a produção na VPS. Os dois usam o mesmo `docker-compose.yml`.
+```powershell
+docker cp .\scripts\producao\<script>.sql ofertio-db:/tmp/migrations.sql
+docker exec ofertio-db bash -c 'SQLCMDPASSWORD=$MSSQL_SA_PASSWORD /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -I -d Ofertio -i /tmp/migrations.sql' ; if ($LASTEXITCODE -eq 0) { 'SCRIPT OK' }
+```
+
+Bloco de `migrationBuilder.Sql` que cita coluna removida depois precisa estar dentro de `EXEC(N'...')`, senão o script idempotente falha na compilação. Commit e push do script na `main` antes da fase 2.
 
 ## Fase 2 — Atualizar o código na VPS
 
@@ -105,9 +115,23 @@ O esperado:
 
 Se um container reiniciar, leia `docker logs <nome> --tail 80` antes de alterar outra coisa. Se o login Google devolver 500, leia o log da API no horário do `POST /api/auth/tiktok/login`.
 
-**Voltar atrás:** `git checkout <commit anterior>` + `docker compose $C build api webui && docker compose $C up -d`. Se a migration tiver causado o problema, restaure `/var/opt/mssql/data/Ofertio-pre-deploy.bak`.
+**Voltar atrás:** na VPS, `git checkout <tag anterior>` (lista: `git tag --sort=-creatordate | head`) + `docker compose $C build api webui && docker compose $C up -d`. Se a migration tiver causado o problema, restaure `/var/opt/mssql/data/Ofertio-pre-deploy.bak`. Depois de corrigir, volte a VPS para a `main` (`git checkout main && git pull origin main`).
 
-## Fase 5 — O que não fazer
+## Fase 5 — Tag da versão
+
+Depois da verificação, marque o commit que está rodando na produção. Assim sempre se sabe o que está no ar e para onde voltar. Na pasta de trabalho:
+
+```powershell
+git switch main
+git pull
+$tag = 'v' + (Get-Date -Format 'yyyy.MM.dd')        # segundo deploy no mesmo dia: acrescente -2, -3...
+git tag -a $tag -m "Deploy de produção $(Get-Date -Format 'dd/MM/yyyy HH:mm')"
+git push origin $tag
+```
+
+Confira se o commit da tag é o mesmo da VPS: `git rev-parse --short $tag` aqui e `git rev-parse --short HEAD` em `/var/www/ofertio`. O changelog é o `git log <tag anterior>..<tag>`.
+
+## Fase 6 — O que não fazer
 
 - Não commitar a partir da VPS.
 - Não colocar senha no `docker-compose.yml` versionado. Segredo fica no `.env` da VPS.

@@ -1,192 +1,162 @@
-﻿# Roteiro de desenvolvimento (Docker + Visual Studio)
+﻿# Roteiro de desenvolvimento (IIS local + SQL Express)
 
-> Instruções para o agente. Execute as fases em sequência quando o usuário pedir para preparar, subir ou validar o ambiente de desenvolvimento.
+> Instruções para o agente. Execute as fases em sequência quando o usuário pedir para preparar, publicar ou validar o ambiente de desenvolvimento. "Publicar no dev" = fase 1.
 
-No desenvolvimento, a **infraestrutura** roda em Docker, igual à produção: banco, RabbitMQ e WhatsApp. A **API e a WebUi** rodam no Visual Studio (ou `dotnet run`) para ter debug, hot reload e breakpoints.
+O desenvolvimento roda **na máquina local, sem Docker**: a API e a WebUi no **IIS**, o banco no **SQL Server Express** do Windows. É o ambiente mais leve. O que ele não cobre se testa na homologação (Docker, igual à produção), que liga sozinha quando a tarefa é entregue na branch `homologacao` ([`EXECUCAO_HOMOLOGACAO.md`](./EXECUCAO_HOMOLOGACAO.md)).
 
-Regra obrigatória: [`rules/ambientes-docker.md`](./rules/ambientes-docker.md). Antes de mudar qualquer passo deste roteiro, confira o equivalente em [`CONFIGURACAO_PRODUCAO_DOCKER.md`](./CONFIGURACAO_PRODUCAO_DOCKER.md).
+| | Endereço | Site / pool do IIS |
+|---|---|---|
+| WebUi | `http://localhost:8102` | `Ofertio.Dev.WebUi` / `OfertioDevWebUiPool` |
+| API | `http://localhost:8101` | `Ofertio.Dev.API` / `OfertioDevApiPool` |
+| Banco | `.\SQLEXPRESS`, banco `Ofertio` | — |
+| Arquivos | `C:\inetpub\Ofertio.Dev\{api,webui,uploads,App_Data}` | — |
 
-Roteiros irmãos: [`EXECUCAO_HOMOLOGACAO.md`](./EXECUCAO_HOMOLOGACAO.md) e [`EXECUCAO_PRODUCAO.md`](./EXECUCAO_PRODUCAO.md).
+As portas **80 e 7002 são do Docker da homologação** (Caddy + túnel do `dev.ofertio.com.br`) e não podem ser usadas no IIS.
 
-> **Conceito Docker: Compose com vários arquivos.** `docker-compose.yml` é a produção. `docker-compose.local.yml` é um *override*: o Compose junta os dois e o override soma ou substitui só o que muda localmente. Os comandos abaixo sempre passam os dois com `-f`.
+**Fica de fora do dev (teste na homologação):**
+
+- **Mais de 3 abas ao mesmo tempo.** O IIS do Windows 10 Home aceita só 3 requisições simultâneas, e cada aba do Blazor segura uma conexão; a quarta trava.
+- **Rotinas em segundo plano** (disparos no WhatsApp/Telegram, Radar, UserBot, cobrança...): desligadas por `BackgroundWorkers__Enabled=false`. O banco do dev é uma cópia da homologação: ligadas, elas postariam de verdade nos mesmos grupos, e a sessão do Telegram brigaria com a da hml. Para testar uma rotina, veja a fase 3.
+- **RabbitMQ** (resposta automática a comentários de redes sociais): desligado por `RabbitMq__Enabled=false`. A API usa um publicador que não faz nada.
+- **Webhooks** (mensagens recebidas pelo WhatsApp e pelo Telegram): eles chamam um endereço público, que é o `dev.ofertio.com.br` (homologação). O `localhost` não é alcançável da internet.
+
+Regra dos ambientes: [`rules/ambientes-docker.md`](./rules/ambientes-docker.md). Roteiros irmãos: [`EXECUCAO_HOMOLOGACAO.md`](./EXECUCAO_HOMOLOGACAO.md) e [`EXECUCAO_PRODUCAO.md`](./EXECUCAO_PRODUCAO.md).
 
 ## Fase 0 — Pré-requisitos (uma vez por máquina)
 
-1. **Docker Desktop** instalado, com WSL2. Em Settings, desligue "Start Docker Desktop when you sign in" e ligue o "Resource Saver".
-2. **Limite de recursos** em `%USERPROFILE%\.wslconfig` (depois rode `wsl --shutdown` e reabra o Docker):
+1. **IIS** com o **ASP.NET Core Hosting Bundle do .NET 8** (o mesmo que o IIS antigo usava). Para conferir: `Get-WebGlobalModule | Where-Object Name -like 'AspNetCore*'`.
+2. **SQL Server Express** (`MSSQL$SQLEXPRESS`) rodando, em início automático: `Get-Service 'MSSQL$SQLEXPRESS'`. O `sqlcmd` vem junto (`C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\170\Tools\Binn`).
+3. **Sites antigos do IIS** (`Ofertio.API`, `Ofertio.WebUi`, `Default Web Site`), que ocupam as portas 80, 5000, 5001, 7001 e 7002. Remova-os, num PowerShell **como administrador**:
+
+```powershell
+Import-Module WebAdministration
+'Ofertio.API', 'Ofertio.WebUi', 'Default Web Site' | ForEach-Object { if (Test-Path "IIS:\Sites\$_") { Remove-Website -Name $_ } }
+'OfertioApiPool', 'OfertioWebUiPool' | ForEach-Object { if (Test-Path "IIS:\AppPools\$_") { Remove-WebAppPool -Name $_ } }
+Set-Service W3SVC -StartupType Automatic
+```
+
+4. **Configuração do dev:** copie `.env.dev.example` para `.env.dev` (fora do git) e preencha. O script grava essas variáveis no `web.config` publicado. A `Encryption__Key` precisa ser **a mesma do banco restaurado** (a do `.env` da homologação), senão os segredos gravados no banco ficam ilegíveis.
+5. **Banco `Ofertio` no SQLEXPRESS**, restaurado a partir do banco da homologação. Com o Docker da homologação aberto, num PowerShell **como administrador** (a pasta de backup fica em `Program Files`):
+
+```powershell
+# 1) backup dentro do container e cópia para a pasta de backup do SQLEXPRESS
+"BACKUP DATABASE [Ofertio] TO DISK=N'/var/opt/mssql/data/Ofertio-para-dev.bak' WITH INIT, COPY_ONLY" |
+  docker exec -i ofertio-db bash -c 'SQLCMDPASSWORD=$MSSQL_SA_PASSWORD /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b'
+$pastaBackup = 'C:\Program Files\Microsoft SQL Server\MSSQL16.SQLEXPRESS\MSSQL\Backup'
+docker cp ofertio-db:/var/opt/mssql/data/Ofertio-para-dev.bak "$pastaBackup\Ofertio-para-dev.bak"
+
+# 2) nomes lógicos dos arquivos (hoje: AutomacaoSociais e AutomacaoSociais_log)
+sqlcmd -S .\SQLEXPRESS -E -Q "RESTORE FILELISTONLY FROM DISK=N'$pastaBackup\Ofertio-para-dev.bak'"
+
+# 3) restauração (substitui o banco Ofertio do SQLEXPRESS, se existir)
+$dados = 'C:\Program Files\Microsoft SQL Server\MSSQL16.SQLEXPRESS\MSSQL\DATA'
+sqlcmd -S .\SQLEXPRESS -E -b -Q "RESTORE DATABASE [Ofertio] FROM DISK=N'$pastaBackup\Ofertio-para-dev.bak' WITH MOVE N'AutomacaoSociais' TO N'$dados\Ofertio.mdf', MOVE N'AutomacaoSociais_log' TO N'$dados\Ofertio_log.ldf', REPLACE"
+```
+
+   No primeiro comando, o SQL vai pela entrada padrão e o `$MSSQL_SA_PASSWORD` (entre aspas simples) é lido **dentro** do container: a senha não aparece no comando, e não há aspas duplas no argumento, que o PowerShell 5.1 quebraria. **Nunca** crie o banco do zero com `dotnet ef database update`: a migration inicial altera `Usuarios` e falha em base vazia.
+
+6. **Sites e pools novos** (PowerShell **como administrador**, na pasta de trabalho). O script cria as pastas em `C:\inetpub\Ofertio.Dev`, os pools, os sites nas portas 8101/8102, as permissões e o login `IIS APPPOOL\OfertioDevApiPool` no SQLEXPRESS (`db_owner` no banco `Ofertio`), e publica:
+
+```powershell
+.\Publicar-Desenvolvimento-IIS.ps1 -Configurar
+```
+
+## Fase 1 — Publicar no dev
+
+PowerShell **como administrador**, na pasta de trabalho, na branch da tarefa:
+
+```powershell
+.\Publicar-Desenvolvimento-IIS.ps1             # build, testes, publish, migrations, troca e smoke test
+.\Publicar-Desenvolvimento-IIS.ps1 -SemTestes  # mais rápido, para iterações pequenas
+```
+
+O que o [`Publicar-Desenvolvimento-IIS.ps1`](../Publicar-Desenvolvimento-IIS.ps1) faz:
+
+1. lê o `.env.dev`;
+2. encoding, `dotnet build -c Release` e testes (pulados com `-SemTestes`);
+3. `dotnet publish` da API e da WebUi numa pasta temporária, com `ASPNETCORE_ENVIRONMENT=Development` e as variáveis do `.env.dev` no `web.config`;
+4. migrations pendentes no SQLEXPRESS, com backup `Ofertio-pre-dev.bak` antes (fase 2);
+5. para os pools, espelha os arquivos (`robocopy /MIR`, preservando `logs` e `App_Data`) e religa os pools;
+6. smoke test: WebUi `200`, API `401` sem login.
+
+## Fase 2 — Mudanças no banco (migrations)
+
+As mudanças de tabela são **migrations do EF**, criadas aqui e versionadas no git. Cada ambiente aplica só as pendentes:
+
+| Ambiente | Quem aplica | Proteção |
+|---|---|---|
+| Dev | `Publicar-Desenvolvimento-IIS.ps1`, a cada publicação | `Ofertio-pre-dev.bak` (pasta Backup do SQLEXPRESS) antes, se houver pendente |
+| Homologação | a esteira, antes de subir a API nova | `Ofertio-pre-hml.bak` no container; se falhar, a versão antiga continua no ar |
+| Produção | script idempotente em `scripts/producao/`, testado antes no banco da homologação | `Ofertio-pre-deploy.bak` |
+
+Criar uma migration:
+
+```powershell
+$env:ConnectionStrings__DefaultConnection = 'Server=.\SQLEXPRESS;Database=Ofertio;Trusted_Connection=True;TrustServerCertificate=True;'
+$env:Encryption__Key = ((Get-Content .env.dev | Where-Object { $_ -like 'API:Encryption__Key=*' }) -replace '^API:Encryption__Key=', '')
+$env:ASPNETCORE_ENVIRONMENT = 'Development'
+dotnet ef migrations add <NomeDaMigration> --project .\Ofertio.Data\Ofertio.Data.csproj --startup-project .\Ofertio.API\Ofertio.API.csproj --context AppDbContext
+```
+
+O `dotnet ef` lê os appsettings e as **variáveis de ambiente**, mas não os user-secrets nem o `web.config`. Por isso a connection string e a `Encryption:Key` vão por variável. Migrations SQL Server: `Ofertio.Data` + `AppDbContext`. Não use `Ofertio.Infrastructure` (PostgreSQL legado).
+
+**Regras:**
+
+- Enquanto a migration só existe na sua branch, pode refazer: `dotnet ef migrations remove` (depois de `dotnet ef database update <MigrationAnterior>` no SQLEXPRESS).
+- **Depois que ela chegou na `homologacao`, não edite mais.** O banco da hml já a aplicou. Para corrigir, crie uma migration nova.
+- Bloco de `migrationBuilder.Sql` que cita coluna removida depois vai dentro de `EXEC(N'...')`, senão o script idempotente da produção falha.
+
+## Fase 3 — Testar uma rotina em segundo plano
+
+Acrescente no `.env.dev` a linha da rotina e publique de novo (o nome é o da classe em `Ofertio.API/Workers`):
 
 ```ini
-[wsl2]
-memory=5GB
-processors=2
-swap=2GB
+API:BackgroundWorkers__Workers__TelegramBroadcastWorker=true
 ```
 
-3. **Segredos do Compose:** copie `.env.example` para `.env` e preencha. O `.env` nunca vai para o git.
-4. **Segredos da API no Visual Studio (user-secrets):**
+Cuidado: ela age sobre os grupos e canais reais que estão no banco do dev. Se a homologação estiver aberta, a mesma rotina roda lá também. Ao terminar, apague a linha e publique de novo. O log da API avisa no início quando as rotinas estão desligadas.
+
+## Fase 4 — Depurar no Visual Studio (opcional)
+
+Para breakpoints, rode a API pelo Visual Studio (perfil `https`, `https://localhost:7001`). Ela usa os **user-secrets**, que precisam apontar para o SQLEXPRESS e desligar as rotinas, como no `.env.dev`:
 
 ```powershell
-$sa = (Get-Content .env | Where-Object { $_ -like 'MSSQL_SA_PASSWORD=*' }) -replace '^MSSQL_SA_PASSWORD=', ''
-$ru = (Get-Content .env | Where-Object { $_ -like 'RABBITMQ_USER=*' }) -replace '^RABBITMQ_USER=', ''
-$rp = (Get-Content .env | Where-Object { $_ -like 'RABBITMQ_PASSWORD=*' }) -replace '^RABBITMQ_PASSWORD=', ''
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=127.0.0.1,1433;Database=Ofertio;User Id=sa;Password=$sa;TrustServerCertificate=True;" --project .\Ofertio.API\Ofertio.API.csproj
-dotnet user-secrets set "RabbitMq:Username" $ru --project .\Ofertio.API\Ofertio.API.csproj
-dotnet user-secrets set "RabbitMq:Password" $rp --project .\Ofertio.API\Ofertio.API.csproj
-# Chaves que não ficam mais nos appsettings versionados (a API não sobe sem Jwt:Key e Encryption:Key):
-foreach ($par in @(@('JWT_KEY','Jwt:Key'), @('ENCRYPTION_KEY','Encryption:Key'), @('WEBHOOK_SECRET','Integrations:Webhook:Secret'), @('EVOLUTION_API_KEY','EvolutionApi:ApiKey'))) {
-  $valor = (Get-Content .env | Where-Object { $_ -like "$($par[0])=*" }) -replace "^$($par[0])=", ''
-  dotnet user-secrets set $par[1] $valor --project .\Ofertio.API\Ofertio.API.csproj | Out-Null
-}
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=.\SQLEXPRESS;Database=Ofertio;Trusted_Connection=True;TrustServerCertificate=True;" --project .\Ofertio.API\Ofertio.API.csproj
+dotnet user-secrets set "BackgroundWorkers:Enabled" "false" --project .\Ofertio.API\Ofertio.API.csproj
+dotnet user-secrets set "RabbitMq:Enabled" "false" --project .\Ofertio.API\Ofertio.API.csproj
 ```
 
-5. **Banco inicial:** restaure um `.bak` (fase 0.1). **Nunca** crie o banco do zero com `dotnet ef database update`: a migration inicial altera `Usuarios` e falha em base vazia.
-
-### 0.1 Restaurar o banco `Ofertio` a partir de um `.bak`
-
-> **Conceito Docker: volume.** O banco fica no volume `sqlserver_data`, uma pasta gerenciada pelo Docker que sobrevive quando o container é recriado. Apagar o container não apaga o banco; apagar o volume, sim.
-
-```powershell
-docker volume create ofertio_sqlserver_data
-docker run --rm -v ofertio_sqlserver_data:/data alpine chown -R 10001:0 /data   # volume novo: dá a pasta ao usuário mssql (ver rules/ambientes-docker.md)
-docker compose -f docker-compose.yml -f docker-compose.local.yml up -d sqlserver
-docker exec ofertio-db mkdir -p /var/opt/mssql/backup
-docker cp C:\OfertioBackup\<data>\Ofertio-<data>.bak ofertio-db:/var/opt/mssql/backup/Ofertio.bak
-docker exec ofertio-db bash -c '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -Q "RESTORE FILELISTONLY FROM DISK=''/var/opt/mssql/backup/Ofertio.bak''"'
-# Use os nomes lógicos listados acima (hoje: AutomacaoSociais e AutomacaoSociais_log):
-docker exec ofertio-db bash -c '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -Q "RESTORE DATABASE [Ofertio] FROM DISK=''/var/opt/mssql/backup/Ofertio.bak'' WITH MOVE ''AutomacaoSociais'' TO ''/var/opt/mssql/data/Ofertio.mdf'', MOVE ''AutomacaoSociais_log'' TO ''/var/opt/mssql/data/Ofertio_log.ldf'', REPLACE"'
-```
-
-`-P "$MSSQL_SA_PASSWORD"` fica entre aspas simples para ser lido **dentro** do container, onde a variável já existe. A senha não aparece no comando.
-
-## Fase 1 — Subir a infraestrutura
-
-```powershell
-docker compose -f docker-compose.yml -f docker-compose.local.yml up -d
-docker compose -f docker-compose.yml -f docker-compose.local.yml ps
-```
-
-> **Conceito Docker: perfil.** `api`, `webui` e `caddy` têm o perfil `app` no override local e só sobem quando o perfil é pedido (`--profile app`, na homologação). Sem ele, sobem só `sqlserver`, `rabbitmq`, `evolution-db` e `evolution`.
-
-O esperado: `ofertio-db`, `ofertio-rabbitmq`, `ofertio-evolution-db` e `ofertio-evolution` em `Up`.
-
-Se a homologação estiver no ar, a infraestrutura já está de pé e é a mesma. Dev e homologação usam **o mesmo banco `Ofertio`**, como na produção, que tem um banco só.
-
-## Fase 2 — Banco: migrations incrementais
-
-```powershell
-$sql = (Get-Content .env | Where-Object { $_ -like 'SQL_CONNECTION=*' }) -replace '^SQL_CONNECTION=', ''
-$env:ConnectionStrings__DefaultConnection = $sql -replace 'Server=sqlserver,1433', 'Server=127.0.0.1,1433'
-$env:Encryption__Key = (Get-Content .env | Where-Object { $_ -like 'ENCRYPTION_KEY=*' }) -replace '^ENCRYPTION_KEY=', ''
-$env:ASPNETCORE_ENVIRONMENT = 'Development'
-dotnet ef database update --project .\Ofertio.Data\Ofertio.Data.csproj --startup-project .\Ofertio.API\Ofertio.API.csproj --context AppDbContext
-```
-
-O `dotnet ef` usa o `AppDbContextFactory`, que lê os appsettings e as **variáveis de ambiente**, mas não os user-secrets. Por isso a connection string e a `Encryption:Key` (que não fica mais no `appsettings.json`) vão por variável, montada a partir do `SQL_CONNECTION` do `.env` (o mesmo valor da produção, trocando o host `sqlserver`, que só existe na rede Docker, por `127.0.0.1`). Use `127.0.0.1`, não `localhost`: o Docker publica a porta só em IPv4, e o `localhost` tenta primeiro o IPv6 (`::1`) e recebe "conexão recusada".
-
-O esperado: `Done.` (ou `No migrations were applied. The database is already up to date.`).
-
-Migrations SQL Server: `Ofertio.Data` + `AppDbContext`. Não use `Ofertio.Infrastructure` (PostgreSQL legado).
-
-⚠️ O banco é compartilhado: uma migration aplicada aqui já vale na homologação.
-
-## Fase 3 — Encoding, build e testes
-
-```powershell
-$WarningPreference = 'SilentlyContinue'; .\NormalizarEncodingPrecoce.ps1 *> $null
-dotnet build
-dotnet test .\Ofertio.Tests\Ofertio.Tests.csproj
-```
-
-## Fase 4 — Rodar a API e a WebUi
-
-### 4.1 Pausar a API da homologação (obrigatório)
-
-```powershell
-docker stop ofertio-api
-```
-
-Dev e homologação usam o **mesmo banco** e a **mesma sessão do Telegram** (`C:\ProgramData\Ofertio\telegram-sessions` foi copiada para o volume da homologação). Com as duas APIs ligadas: as 15 rotinas em segundo plano (disparos, Radar, limpezas) rodam em dobro sobre os mesmos dados, e duas conexões simultâneas com a mesma sessão podem fazer o Telegram derrubá-la. O resto da homologação (WebUi, Caddy, banco) continua no ar.
-
-### 4.2 Subir a API e a WebUi
-
-No Visual Studio, inicie `Ofertio.API` e `Ofertio.WebUi` (perfil `https`, vários projetos de inicialização), ou pelo terminal, em dois terminais:
-
-```powershell
-dotnet run --project .\Ofertio.API\Ofertio.API.csproj --launch-profile https
-# API em https://localhost:7001 e http://localhost:5001 (este para o webhook do WhatsApp)
-
-$env:Kestrel__Endpoints__Https__Url = 'https://localhost:7012'
-$env:Kestrel__Endpoints__Https__Certificate__Path = ''
-dotnet run --project .\Ofertio.WebUi\Ofertio.WebUi.csproj --launch-profile https
-# WebUi em https://localhost:7012
-```
-
-Por que a WebUi vai para a 7012:
-
-- O Caddy da homologação ocupa a **7002**, porque o túnel do Cloudflare aponta para ela. Usando a 7012, não é preciso derrubar o dev.ofertio.com.br.
-- `Certificate__Path` vazio faz o Kestrel usar o certificado de desenvolvimento do .NET (`localhost`). A senha do `C:\Programacao\certificado\dev.ofertio.com.br.pfx` gravada nos user-secrets da WebUi **não abre o arquivo** (verificado em 19/11/2026), e sem essa troca a WebUi não sobe.
-- Se precisar da 7002 (por exemplo, para o login com Google, cujo Console só conhece `https://localhost:7002`), pare o Caddy antes (`docker stop ofertio-caddy`, o que derruba o dev.ofertio.com.br) e religue depois.
-
-Para o **WhatsApp** entregar mensagens à API do Visual Studio, aponte o webhook para o dev (e devolva depois):
-
-```powershell
-.\Alternar-WebhookWhatsApp.ps1 -Ambiente dev   # Evolution -> http://host.docker.internal:5001
-.\Alternar-WebhookWhatsApp.ps1 -Ambiente hml   # ao terminar
-```
-
-> **Conceito Docker: `host.docker.internal`.** É o nome que um container usa para chegar ao Windows. A Evolution (container) chama a API do Visual Studio por `http://host.docker.internal:5001`. É HTTP porque o Node.js da Evolution não aceita o certificado de desenvolvimento.
+A WebUi do Visual Studio usa a 7002 por padrão, que é a porta do Caddy da homologação. Com a homologação aberta, rode a WebUi em outra porta (`$env:Kestrel__Endpoints__Https__Url = 'https://localhost:7012'`) ou feche a homologação antes.
 
 ## Fase 5 — Verificação
 
-```powershell
-(Invoke-WebRequest https://localhost:7001/metrics -UseBasicParsing).StatusCode
-(Invoke-WebRequest http://localhost:5001/metrics -UseBasicParsing).StatusCode
-docker exec ofertio-evolution sh -c 'wget -q -O /dev/null -T 8 http://host.docker.internal:5001/metrics && echo alcancou'
-docker stats --no-stream
-```
-
-O esperado:
-
-- `/metrics` responde `200` nas duas portas, e a WebUi abre em `https://localhost:7012` (ou na 7002).
-- O log da API mostra `Bus started: rabbitmq://localhost/` e `UserBot MTProto autenticado`.
-- O container da Evolution alcança a API do Visual Studio (`alcancou`).
-- **SSMS:** servidor `127.0.0.1,1433`, autenticação SQL Server, usuário `sa`, senha `MSSQL_SA_PASSWORD` do `.env`. Mostra o banco `Ofertio`.
-- Aviso conhecido: `Falha ao apagar imagem antiga ... Access denied` em `C:\inetpub\ofertio_dev\uploads`. A pasta foi criada pelo IIS e o seu usuário não pode apagar os arquivos. Não afeta a homologação. Para corrigir: `icacls C:\inetpub\ofertio_dev\uploads /grant "$env:USERNAME:(OI)(CI)M" /T`, como administrador.
-- **RabbitMQ:** painel em `http://localhost:15672` (usuário e senha do `.env`).
-- **WhatsApp:** `/integracoes/whatsapp` (Canais › WhatsApp › Conexão WhatsApp) mostra a instância conectada.
-- `docker stats`: infraestrutura perto de 1 GB, dentro dos limites.
-
-## Fase 6 — Encerrar
-
-1. Pare a API e a WebUi do Visual Studio (Shift+F5 ou Ctrl+C nos terminais).
-2. Devolva o webhook do WhatsApp, se ele foi trocado: `.\Alternar-WebhookWhatsApp.ps1 -Ambiente hml`.
-3. Religue a API da homologação: `docker start ofertio-api`.
-4. Só se a homologação também puder ficar fora do ar (para liberar memória):
-
-```powershell
-docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.hml.yml --profile app stop
-```
-
-> **Conceito Docker: `stop` x `down` x `down -v`.** `stop` só desliga os containers. `down` apaga os containers, mas mantém os volumes. **`down -v` apaga também os volumes, ou seja, o banco.** Não use `-v`.
+- `http://localhost:8102` abre e o login com usuário e senha funciona.
+- `http://localhost:8101/api/sistema/avisos` responde `401` (API no ar, sem login).
+- **SSMS:** servidor `.\SQLEXPRESS`, autenticação do Windows, banco `Ofertio`.
+- Se a API não subir (erro 500.30 no navegador): Visualizador de Eventos → Logs do Windows → Aplicativo, origem `IIS AspNetCore Module V2`. Para mais detalhe, ligue `stdoutLogEnabled="true"` no `C:\inetpub\Ofertio.Dev\api\web.config` (o log vai para `api\logs`).
+- **Login com Google:** só funciona se `http://localhost:8102/signin-google` estiver cadastrado no Google Console e o `Authentication__Google__*` estiver preenchido no `.env.dev`.
 
 ## Diferenças em relação à produção
 
+O dev **não segue o Docker de propósito**: ele troca fidelidade por leveza. A paridade com a produção fica com a homologação.
+
 | Item | Produção | Desenvolvimento | Motivo |
 |---|---|---|---|
-| API e WebUi | containers `ofertio-api` / `ofertio-webui` | Visual Studio (7001/7002) | debug e hot reload |
+| API e WebUi | containers `ofertio-api` / `ofertio-webui` (Linux) | IIS do Windows, portas 8101/8102 | ambiente leve, sem Docker |
+| Banco | SQL Server Express em container | SQL Server Express do Windows (`.\SQLEXPRESS`) | consome bem menos memória que o Docker |
 | `ASPNETCORE_ENVIRONMENT` | `Production` | `Development` | appsettings e logs de desenvolvimento |
-| Segredos da API | `.env` da VPS | user-secrets | o Visual Studio não lê o `.env` |
-| Portas do banco, RabbitMQ e Evolution | só na rede interna | `127.0.0.1:1433/5672/15672/8080` | SSMS e API fora do Docker |
-| API e WebUi ao mesmo tempo que a homologação | — | `ofertio-api` pausado enquanto a API do VS roda | banco e sessão do Telegram compartilhados |
-| Memória do SQL Server | sem teto (Express nos dois) | `MSSQL_MEMORY_LIMIT_MB=1536` | máquina de 16 GB |
-| Limites de memória | sem limite | `mem_limit` por serviço | Docker limitado a 5 GB |
-| Evolution API (WhatsApp) | não documentada na VPS | `ofertio-evolution` v2.3.7 + Postgres 15 | integração WhatsApp local |
-| Data Protection | Linux, chaves sem DPAPI | Windows: a API do Visual Studio usa as próprias chaves com DPAPI | tokens `DP1:` gravados pelo dev não abrem na homologação, e vice-versa |
+| Segredos | `.env` da VPS | `.env.dev` → `web.config` publicado | o IIS não lê o `.env` |
+| Requisições simultâneas | sem limite | 3 (IIS do Windows 10 Home) | limite da edição Home |
+| Rotinas em segundo plano | ligadas | desligadas (`BackgroundWorkers__Enabled=false`) | banco é cópia da hml; evitar posts reais duplicados |
+| RabbitMQ | container | desligado (`RabbitMq__Enabled=false`) | só os comentários de redes sociais usam |
+| Webhooks WhatsApp/Telegram | chegam | não chegam | o `localhost` não é público |
+| Data Protection | Linux, chaves no volume | Windows, chaves em `C:\inetpub\Ofertio.Dev\App_Data` | tokens `DP1:` gravados pela hml não abrem no dev, e vice-versa |
 
 ## O que não fazer
 
-- Não rodar `docker compose down -v` nem `docker volume rm` nos volumes `ofertio_*`.
-- Não editar o `docker-compose.yml` (base de produção) para resolver algo local. Use o override e registre a diferença acima.
-- Não versionar `.env`, `.bak` nem senhas em `appsettings*.json`.
-- Não usar `api:8080` ou `sqlserver` no Development. Esses nomes só existem dentro da rede Docker; no Windows é `localhost`.
+- Não usar as portas 80 e 7002 no IIS.
+- Não versionar o `.env.dev`, `.bak` nem senhas em `appsettings*.json`.
+- Não ligar todas as rotinas em segundo plano no dev.
+- Não usar `api:8080` ou `sqlserver` no Development. Esses nomes só existem dentro da rede Docker.
 - Não rodar `dotnet ef database update` em base vazia.
+- Não editar uma migration que já chegou na `homologacao`.

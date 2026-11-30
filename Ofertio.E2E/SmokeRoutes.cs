@@ -10,6 +10,8 @@ public static class SmokeRoutes
         ("/propaganda/produtos", "Produtos de propaganda"),
         ("/busca", "Buscar Ofertas"),
         ("/integracoes/grupos/monitorados", "Grupos monitorados"),
+        ("/integracoes/whatsapp", "Conexão WhatsApp"),
+        ("/integracoes/telegram", "Conexão Telegram"),
         ("/minhas-lojas", "Minhas Lojas / Integrações")
     ];
 }

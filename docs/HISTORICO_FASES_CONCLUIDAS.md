@@ -1765,3 +1765,25 @@ O serviço de escuta do UserBot (`WTelegramClient`) requer acesso de leitura/esc
 - [x] **Assinatura:** o checkout simulado não envia e-mail. O webhook do ASAAS envia confirmação, vencimento ou estorno para o e-mail da conta, com plano, ciclo, valor e link de Meu plano.
 - [x] **Migration:** `20261111003931_AddPasswordResetTokens` aplicada em `localhost\SQLEXPRESS` / `Ofertio`.
 
+
+## 🔌 Sincronizar grupos só com a conexão pronta
+
+- [x] **Problema em produção:** sem UserBot autenticado, "Sincronizar" em `/integracoes/telegram/grupos/monitorados` mostrava "Sincronização iniciada!" e, segundos depois, "Falha na captura: UserBot desconectado". O catch-up era enfileirado sem checar a sessão MTProto.
+- [x] **Validação antes de tudo:** `MonitoredGroupService.SyncAsync` confere a conexão antes de chamar Bot API, Evolution ou o UserBot. Telegram exige ApiId/ApiHash e sessão MTProto. WhatsApp exige `ConnectionStatus = Connected`. Se faltar algo, devolve `Status=false` e `RequiresConnectionChannel`.
+- [x] **Aviso ao usuário:** a tela mostra um diálogo ("Telegram não configurado" / "WhatsApp não configurado") com o botão "Ir para Conexões", que abre a Conexão do canal (`/integracoes/telegram` ou `/integracoes/whatsapp`). Não aparece toast de "iniciada".
+- [x] **Defesa extra:** `TelegramUserMonitorHost.EnqueueCatchUp` recusa usuário sem sessão e não marca o status como em andamento.
+- [x] **Testes:** `MonitoredGroupSyncRulesTests` cobre as mensagens de bloqueio e o link para a aba certa.
+
+## 🧭 Conexão de cada canal dentro de Canais
+
+- [x] **Menu:** a tela única com abas "Conexões (WA & Telegram)" (Mensageria & Bots) saiu. Agora são **Canais › WhatsApp › Conexão WhatsApp** (`/integracoes/whatsapp`) e **Canais › Telegram › Conexão Telegram** (`/integracoes/telegram`), ao lado do agendador e dos grupos monitorados.
+- [x] **Tela:** `ConexaoCanal.razor` reaproveita a antiga tela completa (QR e segurança do WhatsApp; BotFather, UserBot e modais do Telegram) com o parâmetro `Channel`, sem abas. As telas antigas e simplificadas de `/integracoes/whatsapp` e `/integracoes/telegram` foram substituídas.
+- [x] **Links antigos:** `/integracoes/conexoes` redireciona para a conexão do canal (`?tab=telegram`/`?telegram=1` → Telegram; o resto → WhatsApp) e é alias de `/integracoes/whatsapp` no menu e no bloqueio de rota.
+- [x] **Banco do menu:** `DefaultMenuCatalog.RetiredKeys` lista `mensageria.conexoes`. `EnsureCatalogAsync` apaga o item e as permissões por plano dele; itens que o Master tinha movido para dentro sobem para o pai. Os itens novos nascem visíveis para todos os planos.
+- [x] **Textos:** avisos de Grupos monitorados, Páginas Públicas, Bot de Conversão e Agendador Telegram apontam para a Conexão do canal.
+- [x] **Testes:** catálogo (3 itens por canal, chave aposentada fora), remoção no `EnsureCatalogAsync` (InMemory), URLs novas e redirecionamento do endereço antigo. E2E: fumaça das duas telas novas.
+
+## 📡 UserBot Telegram em host sem IPv6
+
+- [x] **Problema (homologação, 28/11/2026):** o UserBot parou de conectar com "This protocol version is not supported". O WTelegram tentava o endereço IPv6 do datacenter (`[2001:b28:f23d:f001::a]:443`), e o container Docker não tem IPv6. O .NET lança `NotSupportedException`, e o WTelegram só tenta outro endereço quando recebe `SocketException`. Provável gatilho: o Telegram passou a sinalizar `force_try_ipv6`. O código e a versão da biblioteca não mudaram.
+- [x] **Correção:** `TelegramTcpHandler` (`client.TcpHandler`) converte a falha de IPv6 em `SocketException(AddressFamilyNotSupported)`, e o WTelegram cai no IPv4 do mesmo DC. Validado em homologação: `Connecting to [IPv6]` → `AddressFamilyNotSupported` → `Connecting to 149.154.175.56:443` → `UserBot MTProto autenticado`.

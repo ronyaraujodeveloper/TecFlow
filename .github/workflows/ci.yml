@@ -129,6 +129,15 @@ jobs:
             8.0.x
             9.0.x
 
+      # O windows-latest traz um SDK mais novo como padrão (11.x em 28/11/2026). Sem fixar, o workload MAUI
+      # instalado é o do SDK novo e o net9.0 fica sem $(MauiVersion) (NU1015). latestFeature pega o 9.0.x mais alto.
+      - name: Fixar SDK 9 (MAUI net9)
+        if: steps.mudou.outputs.sim == 'true'
+        shell: bash
+        run: |
+          echo '{ "sdk": { "version": "9.0.100", "rollForward": "latestFeature" } }' > global.json
+          dotnet --version
+
       - name: Workload MAUI
         if: steps.mudou.outputs.sim == 'true'
         run: dotnet workload install maui-windows

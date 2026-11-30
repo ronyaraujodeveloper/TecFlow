@@ -32,7 +32,9 @@
                 <a href="@LegalRoutes.Security">Segurança da Informação</a>
                 <a href="mailto:@LegalRoutes.ContactEmail">Fale conosco</a>
             </nav>
-            <p class="small mb-0">&copy; @DateTime.UtcNow.Year Ofertio · Sistemas e Integração</p>
+            <p class="small mb-0" id="landing-footer-empresa">
+                &copy; @DateTime.UtcNow.Year @LegalRoutes.ProductName · @LegalRoutes.CompanyName · CNPJ @LegalRoutes.CompanyCnpj · @LegalRoutes.CompanyCity
+            </p>
         </div>
     </footer>
 </div>

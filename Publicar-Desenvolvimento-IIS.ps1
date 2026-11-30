@@ -107,6 +107,19 @@ foreach ($app in $apps) {
     if (-not (Test-Path "IIS:\Sites\$($app.Site)")) { throw "Site $($app.Site) não existe. Rode uma vez com -Configurar." }
 }
 
+# Serviço do IIS: precisa estar no ar para os sites ligarem ("O servidor RPC não está disponível").
+# Antes, confere que nenhum site usa as portas do Caddy da homologação (80 e 7002).
+$portasHml = Get-WebBinding | Where-Object { $_.bindingInformation -match ':(80|7002):' }
+if ($portasHml) {
+    throw "Há site do IIS nas portas 80/7002, que são do Docker da homologação: $($portasHml.ItemXPath -join '; '). Remova-o (docs/EXECUCAO_DESENVOLVIMENTO.md, fase 0)."
+}
+$w3svc = Get-Service W3SVC
+if ($w3svc.StartType -ne 'Automatic') { Set-Service W3SVC -StartupType Automatic }
+if ($w3svc.Status -ne 'Running') {
+    Write-Host "Ligando o serviço do IIS (W3SVC)..." -ForegroundColor Cyan
+    Start-Service W3SVC
+}
+
 # --- 2. Build e testes ---------------------------------------------------------------------------
 $WarningPreference = 'SilentlyContinue'
 .\NormalizarEncodingPrecoce.ps1 *> $null

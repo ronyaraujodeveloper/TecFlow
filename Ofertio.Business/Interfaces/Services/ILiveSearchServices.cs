@@ -33,10 +33,14 @@ public interface IShopeeAffiliateOfferService
         string itemId,
         CancellationToken cancellationToken = default);
 
+    /// <param name="page">Página da Shopee (começa em 1).</param>
+    /// <param name="sortType">sortType do productOfferV2 (2 vendidos, 4 menor preço, 5 comissão); nulo = relevância.</param>
     Task<OfficialCatalogChannelResult> SearchProductsAsync(
         int userId,
         string query,
         int limit = 20,
+        int page = 1,
+        int? sortType = null,
         CancellationToken cancellationToken = default);
 }
 

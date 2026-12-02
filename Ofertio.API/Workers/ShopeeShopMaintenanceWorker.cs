@@ -1,4 +1,4 @@
-using Ofertio.Infrastructure.Services.Integrations.Shopee;
+﻿using Ofertio.Infrastructure.Services.Integrations.Shopee;
 
 namespace Ofertio.API.Workers;
 

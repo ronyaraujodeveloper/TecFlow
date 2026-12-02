@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Ofertio.Business.Interfaces.Services;
 
 namespace Ofertio.Business.Service.Security;

@@ -54,7 +54,7 @@ public sealed class ShopeeAffiliateOfferService : IShopeeAffiliateOfferService
             // IDs já validados como numéricos: seguros para o literal GraphQL (o schema usa Int64).
             var query =
                 "{ productOfferV2(shopId: " + shopId.Trim() + ", itemId: " + itemId.Trim()
-                + ") { nodes { productName priceMin commissionRate productStatus shopName } } }";
+                + ") { nodes { productName priceMin commissionRate productStatus shopName imageUrl } } }";
             var jsonBody = ShopeeAffiliateGraphQl.BuildPayload(query);
             using var request = ShopeeAffiliateGraphQl.CreateRequest(appId!, secret!, jsonBody);
             using var response = await _http.SendAsync(request, cancellationToken);
@@ -155,6 +155,7 @@ public sealed class ShopeeAffiliateOfferService : IShopeeAffiliateOfferService
             Status = LiveSearchRules.MapListingStatus(status, available),
             Price = price,
             ProductName = node.TryGetProperty("productName", out var name) ? name.GetString() : null,
+            ImageUrl = node.TryGetProperty("imageUrl", out var image) && image.ValueKind == JsonValueKind.String ? image.GetString() : null,
             CouponCode = node.TryGetProperty("commissionRate", out _) ? null : null,
             Source = "Api",
             Platform = MarketplaceType.Shopee

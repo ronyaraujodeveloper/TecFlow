@@ -20,9 +20,8 @@ public class ShopeeIntegrationOptions
     public string GetOrderListPath { get; set; } = "order/get_order_list";
     public string GetOrderDetailPath { get; set; } = "order/get_order_detail";
     public string UpdateStockPath { get; set; } = "product/update_stock";
-    public string AffiliateCommissionReportPath { get; set; } = "affiliate/get_conversion_report";
-    public string AffiliateApiBaseUrl { get; set; } = "https://open-api.affiliate.shopee.com.br";
-    public string GenerateCustomLinkPath { get; set; } = "api/v1/custom_link/generate";
+    /// <summary>Shopee Affiliate Open API (GraphQL). Credenciais globais servem só para busca/radar; o link curto usa o AppId do cliente.</summary>
+    public string AffiliateApiBaseUrl { get; set; } = ShopeeAffiliateGraphQl.DefaultBaseUrl;
     public string? AffiliateAppId { get; set; }
     public string? AffiliateSecret { get; set; }
     public string SandboxTrackingCode { get; set; } = ShopeeSandboxLinkBuilder.DefaultTrackingCode;
@@ -30,17 +29,28 @@ public class ShopeeIntegrationOptions
     public int TimeoutSeconds { get; set; } = 100;
     public bool EnableRequestLogging { get; set; } = true;
 
-    public string? ResolveAffiliateAppId() =>
-        FirstNonEmpty(AffiliateAppId, AppKey, PartnerId);
+    /// <summary>
+    /// AppId global da Affiliate Open API (cofre Master: "Afiliados — AppKey"). Nunca cai para PartnerId:
+    /// Open Platform e Afiliados são programas com chaves diferentes.
+    /// </summary>
+    public string? ResolveAffiliateAppId() => FirstNonEmpty(AffiliateAppId, AppKey);
 
-    public string? ResolveAffiliateSecret() =>
-        FirstNonEmpty(AffiliateSecret, AppSecret, AppSignature, PartnerKey);
+    public string? ResolveAffiliateSecret() => FirstNonEmpty(AffiliateSecret, AppSecret);
 
     public bool HasAffiliateCredentials =>
         !string.IsNullOrWhiteSpace(ResolveAffiliateAppId())
         && !string.IsNullOrWhiteSpace(ResolveAffiliateSecret());
 
-    public bool IsSandboxMode => !HasAffiliateCredentials;
+    /// <summary>PartnerId fictício usado nos appsettings de exemplo.</summary>
+    public const long SandboxPartnerId = 100000;
+
+    /// <summary>Credenciais reais da Open Platform v2 (Partner API: OAuth da loja, catálogo, pedidos).</summary>
+    public bool HasPartnerCredentials =>
+        long.TryParse(PartnerId, out var id) && id > 0 && id != SandboxPartnerId
+        && !string.IsNullOrWhiteSpace(PartnerKey);
+
+    /// <summary>Sem credenciais reais de partner, a Open Platform roda em modo sandbox (homologação).</summary>
+    public bool IsSandboxMode => !HasPartnerCredentials;
 
     private static string? FirstNonEmpty(params string?[] values)
     {

@@ -232,7 +232,7 @@ public class MarketplaceAuthController : ControllerBase
 
             return Ok(ToAuthorizeDto(type, url));
         }
-        catch (InvalidOperationException ex) when (type is MarketplaceType.MercadoLivre or MarketplaceType.TikTokShop)
+        catch (InvalidOperationException ex) when (type is MarketplaceType.MercadoLivre or MarketplaceType.TikTokShop or MarketplaceType.Shopee)
         {
             _logger.LogWarning(ex, "OAuth de {Marketplace} não configurado.", type);
             return BadRequest(new { error = ex.Message });
@@ -241,7 +241,8 @@ public class MarketplaceAuthController : ControllerBase
         {
             _logger.LogError(ex, "Falha ao gerar URL OAuth para {Marketplace}.", type);
 
-            if (type == MarketplaceType.Shopee)
+            // URL sandbox só em dev/homologação: em produção mascarava o erro com um link que a Shopee recusa.
+            if (type == MarketplaceType.Shopee && !_hostEnvironment.IsProduction())
             {
                 var fallback = ShopeeAuthorizationUrlFactory.BuildSandboxFallback(redirectUri, state);
                 return Ok(ToAuthorizeDto(type, fallback));
@@ -515,18 +516,6 @@ public class MarketplaceAuthController : ControllerBase
             _logger.LogError(ex, "Erro ao salvar MarketplaceAccount no SQL Server");
             return BadRequest(MarketplaceTokenFail(shopId, type, MarketplaceAuthService.FormatSqlError(ex)));
         }
-    }
-
-    /// <summary>Retorna access token válido (renova automaticamente se expirado).</summary>
-    [HttpGet("token")]
-    [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
-    public async Task<ActionResult<object>> GetValidTokenAsync(
-        [FromQuery] string shopId,
-        [FromQuery] MarketplaceType type,
-        CancellationToken cancellationToken)
-    {
-        var token = await _marketplaceAuthService.GetValidTokenAsync(shopId, type, cancellationToken);
-        return Ok(new { shopId, marketplace = type.ToString(), accessToken = token });
     }
 
     private static MarketplaceTokenResult MarketplaceTokenFail(

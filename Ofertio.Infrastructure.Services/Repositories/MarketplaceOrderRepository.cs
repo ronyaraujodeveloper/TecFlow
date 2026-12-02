@@ -44,6 +44,13 @@ public class MarketplaceOrderRepository : IMarketplaceOrderRepository
         return order;
     }
 
+    public async Task UpdateAsync(MarketplaceOrder order)
+    {
+        order.ProcessedAt = DateTime.UtcNow;
+        _context.MarketplaceOrders.Update(order);
+        await _context.SaveChangesAsync();
+    }
+
     public async Task<IReadOnlyList<MarketplaceOrder>> ListConsolidatedForCurrentTenantAsync()
     {
         return await _context.MarketplaceOrders

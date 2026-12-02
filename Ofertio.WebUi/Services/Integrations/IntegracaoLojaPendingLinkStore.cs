@@ -16,14 +16,15 @@ public class IntegracaoLojaPendingLinkStore : IIntegracaoLojaPendingLinkStore
         _memoryCache = memoryCache;
     }
 
-    public string Create(MarketplaceType platformType, string friendlyName, string? callbackUri)
+    public string Create(MarketplaceType platformType, string friendlyName, string? callbackUri, string? ownerUserId)
     {
         var ticketId = Guid.NewGuid().ToString("N");
         var payload = new IntegracaoLojaPendingLink
         {
             PlatformType = platformType,
             FriendlyName = friendlyName.Trim(),
-            CallbackUri = string.IsNullOrWhiteSpace(callbackUri) ? null : callbackUri.Trim()
+            CallbackUri = string.IsNullOrWhiteSpace(callbackUri) ? null : callbackUri.Trim(),
+            OwnerUserId = string.IsNullOrWhiteSpace(ownerUserId) ? null : ownerUserId.Trim()
         };
 
         _memoryCache.Set(

@@ -62,6 +62,23 @@ public class ShopeeLinkConversionTests
     }
 
     [Fact]
+    public async Task ShopeeIntegrationClient_WithoutCredentialsInProduction_ShouldFailInsteadOfFakeSuccess()
+    {
+        var handler = new StubHttpMessageHandler(_ =>
+            throw new InvalidOperationException("HTTP não deve ser chamado sem credenciais."));
+        var http = new HttpClient(handler) { BaseAddress = new Uri("https://partner.shopeemobile.com/api/v2/") };
+        var client = new ShopeeIntegrationClient(
+            http,
+            EmptyShopeeOptions(),
+            NullLogger<ShopeeIntegrationClient>.Instance,
+            CreateHostEnvironment("Production"));
+
+        using var response = await client.GetAsync("product/get_item_list");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+    }
+
+    [Fact]
     public void ShopeeIntegrationClient_SandboxUrl_ShouldContainTrackingAndSubId()
     {
         var client = CreateIntegrationClient(
@@ -77,38 +94,6 @@ public class ShopeeLinkConversionTests
         Assert.Equal(subId, actualSubId);
         Assert.True(ShopeeCommissionUrlBuilder.TryGetQueryValue(url, ShopeeCommissionUrlBuilder.UniversalLinkQuery, out var universal));
         Assert.Equal(ProductUrl, universal);
-    }
-
-    [Fact]
-    public async Task ShopeeAffiliateLinkClient_WithCredentials_ShouldReturnApiCustomLink()
-    {
-        var handler = StubHttpMessageHandler.WithJsonResponse(
-            """{"data":{"customLink":"https://shopee.com.br/afiliado-convertido"}}""");
-
-        var client = CreateAffiliateClient(MarketplaceTestOptionsFactory.ShopeeOptions(), handler);
-        var link = await client.GenerateCustomLinkAsync(CreateStore(), ProductUrl, AffiliateId, customNickname: null);
-
-        Assert.Contains("afiliado-convertido", link, StringComparison.OrdinalIgnoreCase);
-        Assert.True(ShopeeCommissionUrlBuilder.TryGetQueryValue(link, ShopeeCommissionUrlBuilder.SubIdQuery, out var subId));
-        Assert.Equal(ExpectedSubId, subId);
-    }
-
-    [Fact]
-    public async Task ShopeeAffiliateLinkClient_WithoutCredentials_ShouldReturnSandboxUrlWithoutHttp()
-    {
-        var handler = new StubHttpMessageHandler(_ =>
-            throw new InvalidOperationException("HTTP não deve ser chamado no sandbox."));
-
-        var client = CreateAffiliateClient(EmptyShopeeOptions(), handler);
-        var link = await client.GenerateCustomLinkAsync(CreateStore(), ProductUrl, AffiliateId, "nick");
-
-        Assert.Contains(ShopeeSandboxLinkBuilder.DefaultTrackingCode, link, StringComparison.Ordinal);
-        Assert.Contains("tracking_code=", link, StringComparison.OrdinalIgnoreCase);
-        Assert.True(ShopeeCommissionUrlBuilder.TryGetQueryValue(link, ShopeeCommissionUrlBuilder.SubIdQuery, out var subId));
-        Assert.Equal(ExpectedSubId, subId);
-        Assert.True(ShopeeCommissionUrlBuilder.TryGetQueryValue(link, ShopeeCommissionUrlBuilder.AffiliateIdQuery, out var affiliate));
-        Assert.Equal(ShopeeCommissionUrlBuilder.HomologAffiliateId, affiliate);
-        Assert.DoesNotContain("Contacte o administrador", link, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -282,18 +267,6 @@ public class ShopeeLinkConversionTests
 
         Assert.NotNull(detected);
         Assert.Equal(Ofertio.SharedUi.Helpers.SupportedMarketplaceKey.Shopee, detected!.Key);
-    }
-
-    [Fact]
-    public async Task ShopeeAffiliateLinkClient_WhenApiReturnsEmptyInHomolog_ShouldBuildTrackedProductUrl()
-    {
-        var handler = StubHttpMessageHandler.WithJsonResponse("""{"data":{}}""");
-        var client = CreateAffiliateClient(MarketplaceTestOptionsFactory.ShopeeOptions(), handler, "Homologacao");
-        var link = await client.GenerateCustomLinkAsync(CreateStore(), ProductUrl, AffiliateId, customNickname: null);
-
-        Assert.Contains("/product/123/456", link, StringComparison.Ordinal);
-        Assert.True(ShopeeCommissionUrlBuilder.TryGetQueryValue(link, ShopeeCommissionUrlBuilder.AffiliateIdQuery, out var affiliate));
-        Assert.Equal(ShopeeCommissionUrlBuilder.HomologAffiliateId, affiliate);
     }
 
     [Theory]
@@ -577,11 +550,13 @@ public class ShopeeLinkConversionTests
         IUrlExpansionService expansion,
         string environmentName = "Homologacao",
         AffiliateLinkGenerationContext? context = null,
-        IntegracaoLoja? store = null) =>
+        IntegracaoLoja? store = null,
+        IShopeeAffiliateLinkClient? affiliateClient = null) =>
         new(
             expansion,
             new FixedStoreResolver(store ?? CreateStore()),
             context ?? new AffiliateLinkGenerationContext { UserId = 10 },
+            affiliateClient ?? new StubShopeeClient(ShopeeShortLinkResult.NoCredentials()),
             EmptyShopeeOptions(),
             CreateHostEnvironment(environmentName),
             NullLogger<ShopeeLinkStrategy>.Instance);
@@ -593,6 +568,7 @@ public class ShopeeLinkConversionTests
                     new PassthroughUrlExpansionService(),
                     new FixedStoreResolver(CreateStore()),
                     new AffiliateLinkGenerationContext { UserId = 10 },
+                    new StubShopeeClient(ShopeeShortLinkResult.NoCredentials()),
                     EmptyShopeeOptions(),
                     CreateHostEnvironment(),
                     NullLogger<ShopeeLinkStrategy>.Instance)
@@ -612,23 +588,6 @@ public class ShopeeLinkConversionTests
             http,
             options,
             NullLogger<ShopeeIntegrationClient>.Instance);
-    }
-
-    private static ShopeeAffiliateLinkClient CreateAffiliateClient(
-        IOptions<ShopeeIntegrationOptions> options,
-        HttpMessageHandler handler,
-        string environmentName = "Homologacao")
-    {
-        var http = new HttpClient(handler, disposeHandler: false)
-        {
-            BaseAddress = new Uri("https://open-api.affiliate.shopee.com.br/")
-        };
-
-        return new ShopeeAffiliateLinkClient(
-            http,
-            options,
-            NullLogger<ShopeeAffiliateLinkClient>.Instance,
-            CreateHostEnvironment(environmentName));
     }
 
     private static IHostEnvironment CreateHostEnvironment(string name = "Homologacao")
@@ -681,30 +640,66 @@ public class ShopeeLinkConversionTests
             Task.FromResult(_store);
     }
 
-    private sealed class RecordingShopeeClient : IShopeeAffiliateLinkClient
+    private sealed class StubShopeeClient : IShopeeAffiliateLinkClient
     {
-        public string LastExpandedUrl { get; private set; } = string.Empty;
+        private readonly ShopeeShortLinkResult _result;
 
-        public Task<string> GenerateCustomLinkAsync(
+        public StubShopeeClient(ShopeeShortLinkResult result) => _result = result;
+
+        public string? LastOriginUrl { get; private set; }
+
+        public IReadOnlyList<string?> LastSubIds { get; private set; } = [];
+
+        public Task<ShopeeShortLinkResult> GenerateShortLinkAsync(
             IntegracaoLoja store,
-            string expandedProductUrl,
-            string affiliateId,
-            string? customNickname,
+            string originUrl,
+            IEnumerable<string?> subIds,
             CancellationToken cancellationToken = default)
         {
-            LastExpandedUrl = expandedProductUrl;
-            return Task.FromResult(expandedProductUrl);
+            LastOriginUrl = originUrl;
+            LastSubIds = subIds.ToList();
+            return Task.FromResult(_result);
         }
     }
 
-    private sealed class ThrowingShopeeClient : IShopeeAffiliateLinkClient
+    [Fact]
+    public async Task ShopeeLinkStrategy_WithOfficialShortLink_ShouldReturnItAndSkipWarning()
     {
-        public Task<string> GenerateCustomLinkAsync(
-            IntegracaoLoja store,
-            string expandedProductUrl,
-            string affiliateId,
-            string? customNickname,
-            CancellationToken cancellationToken = default) =>
-            throw new HttpRequestException("Falha simulada na API de encurtamento oficial da Shopee.");
+        var context = new AffiliateLinkGenerationContext { UserId = 10 };
+        var client = new StubShopeeClient(ShopeeShortLinkResult.Ok("https://s.shopee.com.br/AbC123"));
+        var strategy = CreateShopeeStrategy(new PassthroughUrlExpansionService(), context: context, affiliateClient: client);
+
+        var link = await strategy.GenerateDeepLinkAsync(ProductUrl, Guid.NewGuid(), AffiliateId);
+
+        Assert.Equal("https://s.shopee.com.br/AbC123", link);
+        Assert.Equal("https://s.shopee.com.br/AbC123", context.OfficialShortenedShopeeUrl);
+        Assert.Null(context.GenerationWarning);
+        Assert.Equal("https://shopee.com.br/product/123/456", client.LastOriginUrl);
+        Assert.Contains("ofertio", client.LastSubIds);
+    }
+
+    [Fact]
+    public async Task ShopeeLinkStrategy_WithoutAppCredentials_ShouldFallbackWithWarning()
+    {
+        var context = new AffiliateLinkGenerationContext { UserId = 10 };
+        var strategy = CreateShopeeStrategy(new PassthroughUrlExpansionService(), context: context);
+
+        var link = await strategy.GenerateDeepLinkAsync(ProductUrl, Guid.NewGuid(), AffiliateId);
+
+        Assert.Contains("/universal-link/product/123/456", link, StringComparison.Ordinal);
+        Assert.Equal(ShopeeLinkStrategy.MissingCredentialsWarning, context.GenerationWarning);
+    }
+
+    [Fact]
+    public async Task ShopeeLinkStrategy_WhenApiFails_ShouldFallbackWithApiWarning()
+    {
+        var context = new AffiliateLinkGenerationContext { UserId = 10 };
+        var client = new StubShopeeClient(ShopeeShortLinkResult.Fail("10020: Invalid Signature"));
+        var strategy = CreateShopeeStrategy(new PassthroughUrlExpansionService(), context: context, affiliateClient: client);
+
+        var link = await strategy.GenerateDeepLinkAsync(ProductUrl, Guid.NewGuid(), AffiliateId);
+
+        Assert.Contains("/universal-link/product/123/456", link, StringComparison.Ordinal);
+        Assert.Equal(ShopeeLinkStrategy.ApiFailureWarning, context.GenerationWarning);
     }
 }

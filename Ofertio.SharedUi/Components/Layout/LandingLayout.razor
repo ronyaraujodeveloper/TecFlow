@@ -24,19 +24,7 @@
         @Body
     </main>
 
-    <footer class="landing-footer">
-        <div class="landing-container">
-            <nav class="landing-footer-links" aria-label="Documentos legais">
-                <a href="@LegalRoutes.Terms">Termos de Uso</a>
-                <a href="@LegalRoutes.Privacy">Política de Privacidade</a>
-                <a href="@LegalRoutes.Security">Segurança da Informação</a>
-                <a href="mailto:@LegalRoutes.ContactEmail">Fale conosco</a>
-            </nav>
-            <p class="small mb-0" id="landing-footer-empresa">
-                &copy; @DateTime.UtcNow.Year @LegalRoutes.ProductName · @LegalRoutes.CompanyName · CNPJ @LegalRoutes.CompanyCnpj · @LegalRoutes.CompanyCity
-            </p>
-        </div>
-    </footer>
+    <SiteFooter />
 </div>
 
 <CookieConsentBanner @rendermode="@(new InteractiveServerRenderMode(prerender: false))" />

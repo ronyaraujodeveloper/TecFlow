@@ -107,7 +107,7 @@ public class MarketplaceOAuthConnectServiceTests
     {
         var api = new Mock<IIntegracaoLojaApiService>();
         var pending = new Mock<IIntegracaoLojaPendingLinkStore>();
-        pending.Setup(store => store.Create(MarketplaceType.TikTokShop, "Loja TikTok", CallbackUri))
+        pending.Setup(store => store.Create(MarketplaceType.TikTokShop, "Loja TikTok", CallbackUri, It.IsAny<string?>()))
             .Returns("ticket-xyz");
         api.Setup(service => service.GetAuthorizationUrlAsync(
                 MarketplaceType.TikTokShop,
@@ -123,7 +123,29 @@ public class MarketplaceOAuthConnectServiceTests
 
         Assert.True(result.Success);
         Assert.Equal("https://auth.tiktok.test/oauth", result.AuthorizeUrl);
-        pending.Verify(store => store.Create(MarketplaceType.TikTokShop, "Loja TikTok", CallbackUri), Times.Once);
+        pending.Verify(store => store.Create(MarketplaceType.TikTokShop, "Loja TikTok", CallbackUri, It.IsAny<string?>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task StartAsync_ShouldBindPendingTicketToLoggedUser()
+    {
+        var api = new Mock<IIntegracaoLojaApiService>();
+        var pending = new Mock<IIntegracaoLojaPendingLinkStore>();
+        pending.Setup(store => store.Create(MarketplaceType.Shopee, "Loja", CallbackUri, "42")).Returns("ticket");
+        api.Setup(service => service.GetAuthorizationUrlAsync(
+                MarketplaceType.Shopee, CallbackUri, "ticket", "Loja", null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((true, "https://partner.shopeemobile.com/auth", null));
+        var auth = new Mock<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider>();
+        auth.Setup(provider => provider.GetAuthenticationStateAsync())
+            .ReturnsAsync(new Microsoft.AspNetCore.Components.Authorization.AuthenticationState(
+                new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                    [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, "42")], "test"))));
+
+        var connect = new MarketplaceOAuthConnectService(api.Object, pending.Object, auth.Object);
+        var result = await connect.StartAsync(MarketplaceType.Shopee, "Loja", CallbackUri);
+
+        Assert.True(result.Success);
+        pending.Verify(store => store.Create(MarketplaceType.Shopee, "Loja", CallbackUri, "42"), Times.Once);
     }
 
     [Fact]
@@ -131,7 +153,7 @@ public class MarketplaceOAuthConnectServiceTests
     {
         var api = new Mock<IIntegracaoLojaApiService>();
         var pending = new Mock<IIntegracaoLojaPendingLinkStore>();
-        pending.Setup(store => store.Create(It.IsAny<MarketplaceType>(), It.IsAny<string>(), It.IsAny<string?>()))
+        pending.Setup(store => store.Create(It.IsAny<MarketplaceType>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>()))
             .Returns("ticket");
         api.Setup(service => service.GetAuthorizationUrlAsync(
                 It.IsAny<MarketplaceType>(),

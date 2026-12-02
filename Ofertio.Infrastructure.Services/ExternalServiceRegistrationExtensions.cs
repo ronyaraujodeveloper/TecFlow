@@ -19,7 +19,6 @@ namespace Ofertio.Infrastructure.Services
     {
         public static IServiceCollection AddOfertioExternalServices(this IServiceCollection services)
         {
-            services.AddOfertioExternalApiClient<IShopeeApi, ShopeeApiService>();
             services.AddOfertioExternalApiClient<ITikTokShopApi, TikTokShopApiService>();
             services.AddOfertioExternalApiClient<ITikTokAdsApiService, TikTokAdsApiService>();
             services.AddOfertioExternalApiClient<IGeminiService, GeminiService>();

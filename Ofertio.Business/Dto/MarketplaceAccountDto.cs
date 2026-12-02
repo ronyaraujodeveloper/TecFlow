@@ -48,4 +48,7 @@ public class MarketplaceAccountDto
 
     /// <summary>True quando a loja possui token OAuth real (não o placeholder do Universal Link).</summary>
     public bool HasOAuthToken { get; set; }
+
+    /// <summary>Shopee: conta tem AppId/Secret da Open API de afiliados (link curto oficial com comissão).</summary>
+    public bool HasAffiliateApiCredentials { get; set; }
 }

@@ -25,6 +25,12 @@ public static class IntegrationHttpClientRegistrationExtensions
         services.Configure<ShopeeIntegrationOptions>(
             configuration.GetSection(ShopeeIntegrationOptions.SectionName));
 
+        // IOptions<T> padrão congela o valor do startup. Lido do monitor a cada resolução, os serviços
+        // criados por requisição enxergam na hora as credenciais salvas no cofre do Master.
+        // (Registro fechado vence o IOptions<> genérico do framework, independente da ordem.)
+        services.AddTransient<IOptions<ShopeeIntegrationOptions>>(sp =>
+            Options.Create(sp.GetRequiredService<IOptionsMonitor<ShopeeIntegrationOptions>>().CurrentValue));
+
         var resilience = configuration
             .GetSection(IntegrationResilienceOptions.SectionName)
             .Get<IntegrationResilienceOptions>() ?? new IntegrationResilienceOptions();

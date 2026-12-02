@@ -106,6 +106,8 @@ builder.Services.AddOfertioBackgroundWorker<Ofertio.API.Workers.CouponReclassifi
 builder.Services.AddOfertioBackgroundWorker<Ofertio.API.Workers.ProductTagBackfillWorker>(builder.Configuration);
 builder.Services.AddOfertioBackgroundWorker<Ofertio.API.Workers.DataPurgeWorker>(builder.Configuration);
 builder.Services.AddOfertioBackgroundWorker<Ofertio.API.Workers.TenantBillingWorker>(builder.Configuration);
+builder.Services.AddOfertioBackgroundWorker<Ofertio.API.Workers.ShopeePushWorker>(builder.Configuration);
+builder.Services.AddOfertioBackgroundWorker<Ofertio.API.Workers.ShopeeShopMaintenanceWorker>(builder.Configuration);
 
 var jwtSection = builder.Configuration.GetSection("Jwt");
 // Sem valor no appsettings (segredo fora do git): vem do .env (Jwt__Key) ou dos user-secrets.

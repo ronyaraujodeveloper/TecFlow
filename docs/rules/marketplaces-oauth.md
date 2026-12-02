@@ -60,11 +60,24 @@
 - **Link do cliente:** com conta de criador conectada, `TikTokAffiliateLinkClient` gera o link de promoção (`AffiliatePromotionLinkPath`, `{product_id}`) com o token do cliente e renova o token na própria loja. Sem conta, ou se a API recusar, o link segue com `sub_id` e a mensagem avisa: "Conecte sua conta de criador TikTok em Minhas Lojas para garantir a comissão."
 - **Paths configuráveis:** `AffiliateProductSearchPath` e `AffiliatePromotionLinkPath` ficam em `Integrations:TikTokShop` para ajuste sem deploy de código durante a homologação do app.
 
+## 6.1. Shopee (Affiliate Open API e Open Platform v2)
+
+São dois programas com cadastro e chaves diferentes. **Nunca misture as credenciais**: AppId/Secret de afiliado não servem na Partner API e vice-versa.
+
+- **Afiliados (link com comissão):** endpoint único `POST https://open-api.affiliate.shopee.com.br/graphql`, header `Authorization: SHA256 Credential={AppId}, Timestamp={ts}, Signature={sha256_hex(AppId+ts+payload+Secret)}` (SHA256 simples, não HMAC; o payload assinado é exatamente o corpo enviado). Helper: `ShopeeAffiliateGraphQl`. A Shopee responde HTTP 200 com `errors[]` em caso de erro.
+- **Link do cliente:** `generateShortLink(input:{originUrl, subIds})` assinado com o AppId/Secret **do próprio cliente** (a comissão vai para o dono do AppId). O cliente informa as duas chaves no card Shopee de Minhas Lojas (painel affiliate.shopee.com.br ➔ Open API); ficam em `MarketplaceAccount.AppKey/AppSecret` (Secret criptografado, nunca devolvido ao front). `ShopeeAffiliateLinkClient` só usa a conta do mesmo usuário e da mesma loja. Sem credencial, ou se a API recusar, sai o Universal Link com aviso de comissão não garantida. subIds: só letras e números, até 5.
+- **Busca e relatório:** `productOfferV2` (`ShopeeAffiliateOfferService`) usa a credencial do usuário e, sem ela, a global do cofre (`Integrations:Shopee:AppKey/AppSecret`, rotuladas "Afiliados"). Comissões: `conversionReport` conta a conta, com `scrollId` (`AffiliateAnalyticsService`).
+- **Open Platform v2 (loja do vendedor):** `Integrations:Shopee:PartnerId/PartnerKey` no cofre. Produção `https://partner.shopeemobile.com/api/v2/`; homologação `https://partner.test-stable.shopeemobile.com/api/v2/` com o partner de **teste** do console open.shopee.com. Sem credencial real (PartnerId vazio ou `100000`) roda em sandbox só em Development/Homologacao; em produção falha visível.
+- **Assinaturas:** chamadas de loja = HMAC-SHA256(PartnerKey, `partner_id + path + timestamp + access_token + shop_id`). Endpoints públicos (`shop/auth_partner`, `auth/token/get`, `auth/access_token/get`) = só `partner_id + path + timestamp`; no refresh, `shop_id` e `refresh_token` vão no corpo.
+- **Tokens:** access_token 4 h, refresh_token 30 dias e de **uso único** (renovação sob trava por loja). `ShopeeShopMaintenanceWorker` (15 min) renova os que vencem em até 75 min e faz polling dos pedidos das últimas 24 h (`response_optional_fields=order_status`, com cursor).
+- **Push (webhook):** URL cadastrada no console ➔ Push Mechanism, idêntica a `Integrations:Shopee:WebhookCallbackUrl` (a assinatura usa a URL inteira): `https://dev.ofertio.com.br/api/webhooks/shopee` (hml) e `https://ofertio.com.br/api/webhooks/shopee` (produção). Code 3 = pedido (baixa de estoque no primeiro status elegível, idempotente por status); 2 e 12 = loja desautorizada ➔ conta inativa; demais códigos e payload ilegível = 200 sem ação. O webhook confirma na hora e o `ShopeePushWorker` processa.
+- **Atalhos de homologação:** `code_*`, tokens fictícios e URL sandbox valem **só** em Development e Homologacao (`HomologMarketplaceAuth.ShouldSkipRemoteOAuth`). Na homologação com partner de teste configurado, o OAuth é real. O ticket do OAuth guarda o usuário que iniciou e o retorno só vale para ele.
+
 ## 7. Plataformas suportadas (Strategy Pattern)
 
 | Plataforma | Estratégia | Parâmetro de afiliado | Status |
 | :--- | :--- | :--- | :--- |
-| Shopee | `ShopeeLinkStrategy` | br.shp.ee / app | 🟢 Homologação |
+| Shopee | `ShopeeLinkStrategy` | `generateShortLink` (AppId do cliente) / Universal Link | 🟢 Homologação (ver 6.1) |
 | TikTok Shop | `TikTokShopLinkStrategy` | link de promoção oficial (conta de criador) ou `shop.tiktok.com/view/product/{id}?sub_id=` | 🟢 Homologação |
 | Mercado Livre | `MercadoLivreLinkStrategy` | `matt_tool` + `matt_word` em `/MLB-{id}` e `/sec/` | 🟢 Concluído |
 | Amazon | `AmazonLinkStrategy` | `tag` em `/dp/{ASIN}` | 🟢 Concluído |

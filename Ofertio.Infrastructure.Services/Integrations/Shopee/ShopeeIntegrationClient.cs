@@ -1,5 +1,6 @@
 ﻿using System.Net;
 using System.Text;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Ofertio.Business.Integrations.Shopee;
@@ -10,15 +11,18 @@ public class ShopeeIntegrationClient : IShopeeIntegrationClient
 {
     private readonly HttpClient _httpClient;
     private readonly ILogger<ShopeeIntegrationClient> _logger;
+    private readonly bool _isProduction;
 
     public ShopeeIntegrationClient(
         HttpClient httpClient,
         IOptions<ShopeeIntegrationOptions> options,
-        ILogger<ShopeeIntegrationClient> logger)
+        ILogger<ShopeeIntegrationClient> logger,
+        IHostEnvironment? hostEnvironment = null)
     {
         _httpClient = httpClient;
         Options = options.Value;
         _logger = logger;
+        _isProduction = hostEnvironment?.IsProduction() == true;
     }
 
     public string PlatformName => "Shopee";
@@ -68,6 +72,24 @@ public class ShopeeIntegrationClient : IShopeeIntegrationClient
         {
             response = null!;
             return false;
+        }
+
+        if (_isProduction)
+        {
+            // Em produção, sem PartnerId/PartnerKey reais, falha visível em vez de sucesso simulado.
+            _logger.LogError(
+                "Shopee Open Platform sem credenciais de partner em produção ({Section}). {Method} {Path} recusado.",
+                ShopeeIntegrationOptions.SectionName,
+                method,
+                relativePath);
+            response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            {
+                Content = new StringContent(
+                    "{\"error\":\"partner_not_configured\",\"message\":\"Shopee Open Platform sem PartnerId/PartnerKey.\"}",
+                    Encoding.UTF8,
+                    "application/json")
+            };
+            return true;
         }
 
         _logger.LogInformation(

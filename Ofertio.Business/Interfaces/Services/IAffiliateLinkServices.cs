@@ -49,15 +49,30 @@ public interface IIntegracaoLojaScopeResolver
         CancellationToken cancellationToken = default);
 }
 
-/// <summary>Cliente da API de afiliados Shopee (generateCustomLink).</summary>
+/// <summary>
+/// Cliente da Shopee Affiliate Open API: link curto oficial (<c>generateShortLink</c>) assinado com o AppId/Secret
+/// da conta de afiliado do próprio cliente, para que a comissão seja creditada a ele.
+/// </summary>
 public interface IShopeeAffiliateLinkClient
 {
-    Task<string> GenerateCustomLinkAsync(
+    Task<ShopeeShortLinkResult> GenerateShortLinkAsync(
         IntegracaoLoja store,
-        string expandedProductUrl,
-        string affiliateId,
-        string? customNickname,
+        string originUrl,
+        IEnumerable<string?> subIds,
         CancellationToken cancellationToken = default);
+}
+
+/// <summary>Resultado do <c>generateShortLink</c>: link oficial ou o motivo de não ter sido gerado.</summary>
+public sealed record ShopeeShortLinkResult(string? ShortLink, string? FailureReason, bool CredentialsMissing = false)
+{
+    public bool Success => !string.IsNullOrWhiteSpace(ShortLink);
+
+    public static ShopeeShortLinkResult Ok(string shortLink) => new(shortLink, null);
+
+    public static ShopeeShortLinkResult Fail(string reason) => new(null, reason);
+
+    public static ShopeeShortLinkResult NoCredentials() =>
+        new(null, "Conta Shopee sem AppId/Secret da Open API de afiliados.", CredentialsMissing: true);
 }
 
 /// <summary>Cliente do programa de afiliados TikTok Shop.</summary>

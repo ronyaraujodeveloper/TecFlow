@@ -39,13 +39,28 @@ public sealed class MarketplaceOAuthConnectService : IMarketplaceOAuthConnectSer
 {
     private readonly IIntegracaoLojaApiService _integracaoApi;
     private readonly IIntegracaoLojaPendingLinkStore _pendingLinkStore;
+    private readonly Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider? _authenticationStateProvider;
 
     public MarketplaceOAuthConnectService(
         IIntegracaoLojaApiService integracaoApi,
-        IIntegracaoLojaPendingLinkStore pendingLinkStore)
+        IIntegracaoLojaPendingLinkStore pendingLinkStore,
+        Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider? authenticationStateProvider = null)
     {
         _integracaoApi = integracaoApi;
         _pendingLinkStore = pendingLinkStore;
+        _authenticationStateProvider = authenticationStateProvider;
+    }
+
+    /// <summary>Usuário logado que inicia o OAuth; gravado no ticket para o retorno só valer para ele.</summary>
+    private async Task<string?> ResolveCurrentUserIdAsync()
+    {
+        if (_authenticationStateProvider is null)
+        {
+            return null;
+        }
+
+        var state = await _authenticationStateProvider.GetAuthenticationStateAsync();
+        return state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
     }
 
     public async Task<MarketplaceOAuthStartResult> StartAsync(
@@ -65,7 +80,11 @@ public sealed class MarketplaceOAuthConnectService : IMarketplaceOAuthConnectSer
             return MarketplaceOAuthStartResult.Fail("Callback OAuth inválido.");
         }
 
-        var ticket = _pendingLinkStore.Create(platform, friendlyName.Trim(), callbackUri);
+        var ticket = _pendingLinkStore.Create(
+            platform,
+            friendlyName.Trim(),
+            callbackUri,
+            await ResolveCurrentUserIdAsync());
         var response = await _integracaoApi.GetAuthorizationUrlAsync(
             platform,
             callbackUri,

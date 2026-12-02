@@ -1,5 +1,4 @@
-﻿using System.Security.Cryptography;
-using System.Text;
+﻿using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -39,37 +38,31 @@ public sealed class ShopeeAffiliateOfferService : IShopeeAffiliateOfferService
         string itemId,
         CancellationToken cancellationToken = default)
     {
-        var appId = _options.ResolveAffiliateAppId();
-        var secret = _options.ResolveAffiliateSecret();
-        if (string.IsNullOrWhiteSpace(appId) || string.IsNullOrWhiteSpace(secret) || _options.IsSandboxMode)
+        if (!ShopeeAffiliateGraphQl.IsNumericId(shopId) || !ShopeeAffiliateGraphQl.IsNumericId(itemId))
         {
-            var account = await LoadShopeeAccountAsync(userId, cancellationToken);
-            appId = account?.AppKey ?? appId;
-            secret = account?.AppSecret ?? secret;
+            return null;
         }
 
-        if (string.IsNullOrWhiteSpace(appId) || string.IsNullOrWhiteSpace(secret))
+        var (appId, secret) = await ResolveCredentialsAsync(userId, cancellationToken);
+        if (!OfficialCatalogSearchRules.HasRealAffiliateCredentials(appId, secret))
         {
             return null;
         }
 
         try
         {
+            // IDs já validados como numéricos: seguros para o literal GraphQL (o schema usa Int64).
             var query =
-                "{ productOfferV2(shopId: " + shopId + ", itemId: " + itemId
+                "{ productOfferV2(shopId: " + shopId.Trim() + ", itemId: " + itemId.Trim()
                 + ") { nodes { productName priceMin commissionRate productStatus shopName } } }";
-            var jsonBody = JsonSerializer.Serialize(new { query });
-            var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            var sign = Sign(appId, secret, timestamp, jsonBody);
-            using var request = new HttpRequestMessage(HttpMethod.Post, "graphql");
-            request.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
-            request.Headers.TryAddWithoutValidation("Authorization", sign);
-            request.Headers.TryAddWithoutValidation("timestamp", timestamp.ToString());
+            var jsonBody = ShopeeAffiliateGraphQl.BuildPayload(query);
+            using var request = ShopeeAffiliateGraphQl.CreateRequest(appId!, secret!, jsonBody);
             using var response = await _http.SendAsync(request, cancellationToken);
             var json = await response.Content.ReadAsStringAsync(cancellationToken);
-            if (!response.IsSuccessStatusCode)
+            var error = ShopeeAffiliateGraphQl.ReadError(json);
+            if (!response.IsSuccessStatusCode || error is not null)
             {
-                _logger.LogDebug("Shopee productOfferV2 falhou. Status={Status}", (int)response.StatusCode);
+                _logger.LogDebug("Shopee productOfferV2 falhou. Status={Status} Erro={Erro}", (int)response.StatusCode, error);
                 return null;
             }
 
@@ -93,15 +86,7 @@ public sealed class ShopeeAffiliateOfferService : IShopeeAffiliateOfferService
             return OfficialCatalogChannelResult.Empty;
         }
 
-        var appId = _options.ResolveAffiliateAppId();
-        var secret = _options.ResolveAffiliateSecret();
-        if (!OfficialCatalogSearchRules.HasRealAffiliateCredentials(appId, secret))
-        {
-            var account = await LoadShopeeAccountAsync(userId, cancellationToken);
-            appId = account?.AppKey ?? appId;
-            secret = account?.AppSecret ?? secret;
-        }
-
+        var (appId, secret) = await ResolveCredentialsAsync(userId, cancellationToken);
         if (!OfficialCatalogSearchRules.HasRealAffiliateCredentials(appId, secret))
         {
             return OfficialCatalogChannelResult.Unconfigured();
@@ -114,18 +99,14 @@ public sealed class ShopeeAffiliateOfferService : IShopeeAffiliateOfferService
             var gql =
                 "{ productOfferV2(keyword: \"" + escaped + "\", page: 1, limit: " + size
                 + ") { nodes { itemId shopId productName priceMin productStatus imageUrl productLink shopName shopType commissionRate commission sales ratingStar priceDiscountRate } } }";
-            var jsonBody = JsonSerializer.Serialize(new { query = gql });
-            var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            var sign = Sign(appId!, secret!, timestamp, jsonBody);
-            using var request = new HttpRequestMessage(HttpMethod.Post, "graphql");
-            request.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
-            request.Headers.TryAddWithoutValidation("Authorization", sign);
-            request.Headers.TryAddWithoutValidation("timestamp", timestamp.ToString());
+            var jsonBody = ShopeeAffiliateGraphQl.BuildPayload(gql);
+            using var request = ShopeeAffiliateGraphQl.CreateRequest(appId!, secret!, jsonBody);
             using var response = await _http.SendAsync(request, cancellationToken);
             var json = await response.Content.ReadAsStringAsync(cancellationToken);
-            if (!response.IsSuccessStatusCode)
+            var error = ShopeeAffiliateGraphQl.ReadError(json);
+            if (!response.IsSuccessStatusCode || error is not null)
             {
-                _logger.LogDebug("Shopee productOfferV2 keyword falhou. Status={Status}", (int)response.StatusCode);
+                _logger.LogDebug("Shopee productOfferV2 keyword falhou. Status={Status} Erro={Erro}", (int)response.StatusCode, error);
                 return OfficialCatalogChannelResult.Empty;
             }
 
@@ -309,10 +290,15 @@ public sealed class ShopeeAffiliateOfferService : IShopeeAffiliateOfferService
         return el.ValueKind == JsonValueKind.Number ? el.GetRawText() : el.GetString();
     }
 
-    private static string Sign(string appId, string secret, long timestamp, string jsonBody)
+    /// <summary>Credencial do próprio usuário (conta Shopee conectada) primeiro; senão a global do cofre Master.</summary>
+    private async Task<(string? AppId, string? Secret)> ResolveCredentialsAsync(int userId, CancellationToken cancellationToken)
     {
-        var payload = $"{appId}{timestamp}{jsonBody}";
-        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
-        return Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(payload))).ToLowerInvariant();
+        var account = await LoadShopeeAccountAsync(userId, cancellationToken);
+        if (OfficialCatalogSearchRules.HasRealAffiliateCredentials(account?.AppKey, account?.AppSecret))
+        {
+            return (account!.AppKey!.Trim(), account.AppSecret!.Trim());
+        }
+
+        return (_options.ResolveAffiliateAppId(), _options.ResolveAffiliateSecret());
     }
 }

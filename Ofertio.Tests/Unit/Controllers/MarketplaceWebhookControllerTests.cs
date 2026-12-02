@@ -24,6 +24,7 @@ public class MarketplaceWebhookControllerTests
         var controller = new ShopeeWebhookController(
             verifier.Object,
             new Mock<IMarketplaceOrderService>().Object,
+            new Ofertio.Infrastructure.Services.Integrations.Orders.ShopeePushQueue(),
             NullLogger<ShopeeWebhookController>.Instance);
 
         SetupJsonBody(controller, body, authorization: "invalid");
@@ -33,6 +34,49 @@ public class MarketplaceWebhookControllerTests
 
         // Assert
         Assert.IsType<UnauthorizedObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task ShopeeReceiveAsync_WithWorkerRunning_ShouldEnqueueAndReturnOkWithoutProcessing()
+    {
+        const string body = """{"code":3,"shop_id":1,"data":{"ordersn":"X","status":"READY_TO_SHIP"}}""";
+        var verifier = new Mock<IMarketplaceWebhookSignatureVerifier>();
+        verifier.Setup(v => v.VerifyShopeePush(body, It.IsAny<string>())).Returns(true);
+        var orders = new Mock<IMarketplaceOrderService>(MockBehavior.Strict);
+        var queue = new Ofertio.Infrastructure.Services.Integrations.Orders.ShopeePushQueue();
+        queue.MarkConsumerStarted();
+
+        var controller = new ShopeeWebhookController(verifier.Object, orders.Object, queue, NullLogger<ShopeeWebhookController>.Instance);
+        SetupJsonBody(controller, body, authorization: "sig");
+
+        var result = await controller.ReceiveAsync(CancellationToken.None);
+
+        Assert.IsType<OkObjectResult>(result);
+        await using var reader = queue.ReadAllAsync(CancellationToken.None).GetAsyncEnumerator();
+        Assert.True(await reader.MoveNextAsync());
+        Assert.Equal(body, reader.Current);
+    }
+
+    [Fact]
+    public async Task ShopeeReceiveAsync_WithoutWorker_ShouldReturn503OnTransientFailure()
+    {
+        const string body = """{"code":3,"shop_id":1,"data":{"ordersn":"X","status":"READY_TO_SHIP"}}""";
+        var verifier = new Mock<IMarketplaceWebhookSignatureVerifier>();
+        verifier.Setup(v => v.VerifyShopeePush(body, It.IsAny<string>())).Returns(true);
+        var orders = new Mock<IMarketplaceOrderService>();
+        orders.Setup(o => o.ProcessWebhookOrderAsync(body, MarketplaceType.Shopee, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new MarketplaceOrderResult { Status = false, Descricao = "Shopee fora" });
+
+        var controller = new ShopeeWebhookController(
+            verifier.Object,
+            orders.Object,
+            new Ofertio.Infrastructure.Services.Integrations.Orders.ShopeePushQueue(),
+            NullLogger<ShopeeWebhookController>.Instance);
+        SetupJsonBody(controller, body, authorization: "sig");
+
+        var result = await controller.ReceiveAsync(CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, Assert.IsType<ObjectResult>(result).StatusCode);
     }
 
     [Fact]

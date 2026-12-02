@@ -41,7 +41,9 @@ public static class MarketplaceAccountMapper
             CreatedAt = account.CreatedAt,
             RequiresTrackingIdCorrection = AffiliateTrackingIdValidator.LooksLikeUrl(trackingId)
                 || AffiliateTrackingIdValidator.ContainsHttp(trackingId),
-            HasOAuthToken = IsRealToken(Coalesce(account.AccessToken, integration?.AccessToken))
+            HasOAuthToken = IsRealToken(Coalesce(account.AccessToken, integration?.AccessToken)),
+            HasAffiliateApiCredentials = account.MarketplaceType == MarketplaceType.Shopee
+                && !string.IsNullOrWhiteSpace(account.AppKey) && !string.IsNullOrWhiteSpace(account.AppSecret)
         };
     }
 

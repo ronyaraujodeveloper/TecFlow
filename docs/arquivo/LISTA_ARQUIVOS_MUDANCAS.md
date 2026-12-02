@@ -2192,3 +2192,9 @@ API / Orquestrador / Worker / WebUi
 - [x] **Ofertio.SharedUi/Services/Auth/PasswordResetApiService.cs** (novo).
 - [x] **Ofertio.SharedUi/Components/Pages/RecuperarSenha.razor**, **Home.razor**, **Register.razor** e **Layout/MainLayout.razor** — Fale conosco e o fluxo do link.
 - [x] **Ofertio.Tests/Unit/Security/PasswordResetServiceTests.cs** e **PlanPaymentEmailTests.cs** (novos).
+
+### Rodapé institucional único (dez/2026)
+
+- [x] **Ofertio.SharedUi/Components/Layout/SiteFooter.razor** (novo) — rodapé da apresentação (links legais, Fale conosco, razão social, CNPJ e cidade) num componente só.
+- [x] **Ofertio.SharedUi/Components/Layout/LandingLayout.razor**, **MainLayout.razor**, **LegalLayout.razor** e **MasterMainLayout.razor** — passam a usar `<SiteFooter />`; sai o antigo "© Ofertio · Fale conosco" das páginas internas.
+- [x] **Ofertio.SharedUi/wwwroot/app.css** — removido o `.legal-footer`, que ficou sem uso.

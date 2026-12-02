@@ -79,7 +79,7 @@ public sealed class ShopeeService : IShopeeService
             return null;
         }
 
-        var (partnerId, partnerKey) = ResolveCredentials(account);
+        var (partnerId, partnerKey) = ResolvePartnerCredentials();
         if (string.IsNullOrWhiteSpace(partnerId) || string.IsNullOrWhiteSpace(partnerKey))
         {
             _logger.LogInformation(
@@ -147,25 +147,10 @@ public sealed class ShopeeService : IShopeeService
         }
     }
 
-    private (string PartnerId, string PartnerKey) ResolveCredentials(MarketplaceAccount? account)
+    private (string PartnerId, string PartnerKey) ResolvePartnerCredentials()
     {
-        var partnerId = _options.ResolveAffiliateAppId() ?? _options.PartnerId;
-        var partnerKey = _options.ResolveAffiliateSecret() ?? _options.PartnerKey;
-
-        if (account is not null)
-        {
-            if (!string.IsNullOrWhiteSpace(account.AppKey))
-            {
-                partnerId = account.AppKey.Trim();
-            }
-
-            if (!string.IsNullOrWhiteSpace(account.AppSecret))
-            {
-                partnerKey = account.AppSecret.Trim();
-            }
-        }
-
-        return (partnerId ?? string.Empty, partnerKey ?? string.Empty);
+        // Partner API: só PartnerId/PartnerKey do app Ofertio. AppKey/AppSecret da conta são da Open API de afiliados.
+        return (_options.PartnerId?.Trim() ?? string.Empty, _options.PartnerKey?.Trim() ?? string.Empty);
     }
 
     private static string NormalizePath(string relativePath)

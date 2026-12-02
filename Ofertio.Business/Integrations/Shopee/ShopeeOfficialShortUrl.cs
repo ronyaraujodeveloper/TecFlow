@@ -32,10 +32,8 @@ public static class ShopeeOfficialShortUrl
 
         var path = uri.AbsolutePath.Trim('/');
         var first = path.Split('/', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
-        var host = uri.Host.Equals("s.shopee.com.br", StringComparison.OrdinalIgnoreCase)
-            || uri.Host.Equals("s.shopee.com", StringComparison.OrdinalIgnoreCase)
-            ? "br.shp.ee"
-            : NormalizeHost(uri.Host);
+        // Mantém o host: o código de s.shopee.com.br (generateShortLink) não resolve em br.shp.ee.
+        var host = NormalizeHost(uri.Host);
 
         return string.IsNullOrWhiteSpace(first)
             ? $"https://{host}/"

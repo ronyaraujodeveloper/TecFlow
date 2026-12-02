@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Ofertio.Business.Integrations.Orders;
 using Ofertio.Business.Integrations.Webhooks;
 using Ofertio.Core.Enums;
+using Ofertio.Infrastructure.Services.Integrations.Orders;
 
 namespace Ofertio.API.Controllers;
 
@@ -14,15 +15,18 @@ public class ShopeeWebhookController : ControllerBase
 {
     private readonly IMarketplaceWebhookSignatureVerifier _signatureVerifier;
     private readonly IMarketplaceOrderService _orderService;
+    private readonly ShopeePushQueue _pushQueue;
     private readonly ILogger<ShopeeWebhookController> _logger;
 
     public ShopeeWebhookController(
         IMarketplaceWebhookSignatureVerifier signatureVerifier,
         IMarketplaceOrderService orderService,
+        ShopeePushQueue pushQueue,
         ILogger<ShopeeWebhookController> logger)
     {
         _signatureVerifier = signatureVerifier;
         _orderService = orderService;
+        _pushQueue = pushQueue;
         _logger = logger;
     }
 
@@ -42,17 +46,22 @@ public class ShopeeWebhookController : ControllerBase
             return Unauthorized(new { message = "Assinatura inválida." });
         }
 
+        // A Shopee espera resposta rápida: com o worker no ar, só confirma e enfileira.
+        if (_pushQueue.TryEnqueue(rawBody))
+        {
+            return Ok(new { status = true, descricao = "Push recebido." });
+        }
+
         var result = await _orderService.ProcessWebhookOrderAsync(
             rawBody,
             MarketplaceType.Shopee,
             cancellationToken);
 
-        if (!result.Status)
-        {
-            return BadRequest(result);
-        }
-
-        return Ok(result);
+        // Payload desconhecido já volta como sucesso; falha aqui é transitória (ex.: API da Shopee fora),
+        // então 503 deixa a Shopee reenviar.
+        return result.Status
+            ? Ok(result)
+            : StatusCode(StatusCodes.Status503ServiceUnavailable, result);
     }
 
     private async Task<string> ReadRawBodyAsync()

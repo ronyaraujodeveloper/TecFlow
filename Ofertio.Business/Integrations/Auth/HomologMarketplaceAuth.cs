@@ -30,14 +30,28 @@ public static class HomologMarketplaceAuth
             && value.StartsWith(StubCodePrefix, StringComparison.OrdinalIgnoreCase);
     }
 
-    public static bool ShouldSkipRemoteOAuth(string? environmentName, string? authorizationCode)
+    /// <summary>
+    /// Pula o OAuth remoto e grava tokens fictícios? Só em Development e Homologacao:
+    /// em qualquer outro ambiente (produção) é sempre <c>false</c>, mesmo com code <c>code_*</c>.
+    /// Na homologação com credenciais reais (ex.: partner de teste da Shopee), só o code <c>code_*</c> pula.
+    /// </summary>
+    public static bool ShouldSkipRemoteOAuth(
+        string? environmentName,
+        string? authorizationCode,
+        bool hasLiveCredentials = false)
     {
+        var isDevelopment = string.Equals(environmentName, "Development", StringComparison.OrdinalIgnoreCase);
+        var isHomolog = string.Equals(environmentName, "Homologacao", StringComparison.OrdinalIgnoreCase);
+        if (!isDevelopment && !isHomolog)
+        {
+            return false;
+        }
+
         if (IsHomologStubCode(authorizationCode))
         {
             return true;
         }
 
-        return string.Equals(environmentName, "Development", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(environmentName, "Homologacao", StringComparison.OrdinalIgnoreCase);
+        return !(isHomolog && hasLiveCredentials);
     }
 }

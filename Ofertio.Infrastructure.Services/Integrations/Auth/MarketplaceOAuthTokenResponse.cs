@@ -27,6 +27,10 @@ internal sealed class MarketplaceOAuthTokenResponse
     [JsonPropertyName("code")]
     public JsonElement? Code { get; set; }
 
+    /// <summary>Envelope Shopee Open Platform: texto vazio = sucesso (ex.: error_auth, error_param).</summary>
+    [JsonPropertyName("error")]
+    public string? Error { get; set; }
+
     [JsonPropertyName("message")]
     public string? Message { get; set; }
 

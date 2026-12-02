@@ -9,7 +9,6 @@
   <ItemGroup>
     <Compile Remove="Serilog.cs" />
     <Compile Remove="Interfaces\ITikTokShopApi.cs" />
-    <Compile Remove="Interfaces\IShopeeApi.cs" />
     <Compile Remove="Interfaces\ITikTokAdsApiService.cs" />
     <Compile Remove="Service\ExternalServices\OrquestradorService.cs" />
   </ItemGroup>

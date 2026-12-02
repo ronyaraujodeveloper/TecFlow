@@ -14,6 +14,9 @@ public interface IMarketplaceOrderRepository
 
     Task<MarketplaceOrder> CreateAsync(MarketplaceOrder order);
 
+    /// <summary>Grava mudança de status / baixa de estoque de um pedido já existente.</summary>
+    Task UpdateAsync(MarketplaceOrder order);
+
     Task<IReadOnlyList<MarketplaceOrder>> ListConsolidatedForCurrentTenantAsync();
 
     Task<IReadOnlyList<MarketplaceOrder>> ListForShopAsync(string shopId);

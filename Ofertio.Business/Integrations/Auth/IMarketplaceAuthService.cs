@@ -18,6 +18,19 @@ public interface IMarketplaceAuthService
         MarketplaceType type,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Loja revogou ou perdeu a autorização: desativa conta e integração e invalida o token.</summary>
+    Task DeactivateShopAsync(
+        string shopId,
+        MarketplaceType type,
+        string reason,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Renova o token mesmo ainda válido (worker proativo), com a mesma trava por loja.</summary>
+    Task RefreshTokenAsync(
+        string shopId,
+        MarketplaceType type,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Troca o authorization code do Mercado Livre por access/refresh token (sem persistir).</summary>
     Task<MarketplaceOAuthExchangeResult> ExchangeMercadoLivreCodeAsync(
         string code,

@@ -101,6 +101,13 @@ public class AffiliateAnalyticsService : IAffiliateAnalyticsService
             }
         }
 
+        lines.AddRange(await FetchShopeeAffiliateReportsAsync(
+            ownerId,
+            scopedLoja,
+            startDateUtc,
+            endDateUtc,
+            cancellationToken));
+
         if (lines.Count == 0)
         {
             lines.AddRange(await BuildLinesFromLocalOrdersAsync(
@@ -303,7 +310,7 @@ public class AffiliateAnalyticsService : IAffiliateAnalyticsService
 
             return token.MarketplaceType switch
             {
-                MarketplaceType.Shopee => await FetchShopeeReportAsync(token.ShopId, accessToken, startUtc, endUtc, cancellationToken),
+                // Shopee: comissão de afiliado vem do conversionReport (Affiliate Open API), não da Partner API.
                 MarketplaceType.TikTokShop => await FetchTikTokReportAsync(token.ShopId, accessToken, startUtc, endUtc, cancellationToken),
                 _ => []
             };
@@ -321,42 +328,209 @@ public class AffiliateAnalyticsService : IAffiliateAnalyticsService
         }
     }
 
-    private async Task<List<MarketplaceCommissionLineDto>> FetchShopeeReportAsync(
-        string shopId,
-        string accessToken,
+    public const string ShopeeConversionReportQuery =
+        "query($start: Int64, $end: Int64, $scrollId: String) { conversionReport(purchaseTimeStart: $start, purchaseTimeEnd: $end, limit: 500, scrollId: $scrollId) "
+        + "{ nodes { purchaseTime clickTime conversionId totalCommission utmContent orders { orderId orderStatus items { itemId itemPrice qty itemTotalCommission } } } "
+        + "pageInfo { hasNextPage scrollId } } }";
+
+    private const int ShopeeReportMaxPages = 20;
+
+    /// <summary>
+    /// <c>conversionReport</c> de cada conta Shopee do usuário que tem AppId/Secret da Open API de afiliados.
+    /// Cada conta só enxerga as próprias conversões, então a chamada é feita conta a conta.
+    /// </summary>
+    private async Task<List<MarketplaceCommissionLineDto>> FetchShopeeAffiliateReportsAsync(
+        int ownerId,
+        IntegracaoLoja? scopedLoja,
         DateTime startUtc,
         DateTime endUtc,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(_shopeeOptions.PartnerId))
+        if (scopedLoja is not null && scopedLoja.PlatformType != MarketplaceType.Shopee)
         {
             return [];
         }
 
-        var path = _shopeeOptions.AffiliateCommissionReportPath;
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        var sign = _signatureService.GenerateShopeeSign(
-            _shopeeOptions.PartnerId,
-            _shopeeOptions.PartnerKey,
-            path,
-            timestamp,
-            accessToken,
-            shopId);
-
-        var query = $"partner_id={_shopeeOptions.PartnerId}&timestamp={timestamp}&sign={sign}&shop_id={shopId}&access_token={accessToken}" +
-                    $"&start_time={startUtc:yyyy-MM-dd}&end_time={endUtc:yyyy-MM-dd}";
-
-        var client = _httpClientFactory.CreateClient(IntegrationHttpClientNames.Shopee);
-        var response = await client.GetAsync($"{path}?{query}", cancellationToken);
-        if (!response.IsSuccessStatusCode)
+        var userKey = ownerId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var accountsQuery = _db.MarketplaceAccounts.AsNoTracking()
+            .Where(a => a.MarketplaceType == MarketplaceType.Shopee && a.IsActive && a.UserId == userKey
+                        && a.AppKey != null && a.AppSecret != null);
+        if (scopedLoja is not null)
         {
-            return [];
+            accountsQuery = accountsQuery.Where(a => a.ShopId == scopedLoja.ShopId);
         }
 
-        return await ParseGenericCommissionPayloadAsync(
-            await response.Content.ReadAsStringAsync(cancellationToken),
-            MarketplaceType.Shopee,
-            shopId);
+        var accounts = await accountsQuery
+            .Select(a => new { a.ShopId, a.AppKey, a.AppSecret })
+            .ToListAsync(cancellationToken);
+
+        var lines = new List<MarketplaceCommissionLineDto>();
+        foreach (var account in accounts)
+        {
+            try
+            {
+                lines.AddRange(await FetchShopeeConversionReportAsync(
+                    account.AppKey!.Trim(),
+                    account.AppSecret!.Trim(),
+                    account.ShopId,
+                    startUtc,
+                    endUtc,
+                    cancellationToken));
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
+            {
+                _metrics.RecordConciliationError();
+                _errorRecorder.Record("ShopeeConversionReport", ex.Message, account.ShopId);
+                _logger.LogWarning(ex, "conversionReport da Shopee indisponível para a conta {ShopId}.", account.ShopId);
+            }
+        }
+
+        return lines;
+    }
+
+    private async Task<List<MarketplaceCommissionLineDto>> FetchShopeeConversionReportAsync(
+        string appId,
+        string secret,
+        string shopKey,
+        DateTime startUtc,
+        DateTime endUtc,
+        CancellationToken cancellationToken)
+    {
+        var url = $"{_shopeeOptions.AffiliateApiBaseUrl.TrimEnd('/')}/{ShopeeAffiliateGraphQl.RelativePath}";
+        var client = _httpClientFactory.CreateClient();
+        var lines = new List<MarketplaceCommissionLineDto>();
+        string? scrollId = null;
+
+        for (var page = 0; page < ShopeeReportMaxPages; page++)
+        {
+            var payload = ShopeeAffiliateGraphQl.BuildPayload(ShopeeConversionReportQuery, new
+            {
+                start = new DateTimeOffset(DateTime.SpecifyKind(startUtc, DateTimeKind.Utc)).ToUnixTimeSeconds(),
+                end = new DateTimeOffset(DateTime.SpecifyKind(endUtc, DateTimeKind.Utc)).ToUnixTimeSeconds(),
+                scrollId
+            });
+
+            using var request = ShopeeAffiliateGraphQl.CreateRequest(appId, secret, payload, absoluteUrl: url);
+            using var response = await client.SendAsync(request, cancellationToken);
+            var json = await response.Content.ReadAsStringAsync(cancellationToken);
+            var error = ShopeeAffiliateGraphQl.ReadError(json);
+            if (!response.IsSuccessStatusCode || error is not null)
+            {
+                throw new InvalidOperationException($"Shopee recusou o conversionReport: {error ?? $"HTTP {(int)response.StatusCode}"}");
+            }
+
+            var (pageLines, hasNext, nextScroll) = ParseShopeeConversionReport(json, shopKey);
+            lines.AddRange(pageLines);
+            if (!hasNext || string.IsNullOrWhiteSpace(nextScroll))
+            {
+                break;
+            }
+
+            scrollId = nextScroll;
+        }
+
+        return lines;
+    }
+
+    /// <summary>Uma linha por pedido da conversão; <c>utmContent</c> carrega os subIds usados no link.</summary>
+    public static (List<MarketplaceCommissionLineDto> Lines, bool HasNextPage, string? ScrollId) ParseShopeeConversionReport(
+        string json,
+        string shopKey)
+    {
+        var lines = new List<MarketplaceCommissionLineDto>();
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("data", out var data)
+            || data.ValueKind != JsonValueKind.Object
+            || !data.TryGetProperty("conversionReport", out var report)
+            || report.ValueKind != JsonValueKind.Object)
+        {
+            return (lines, false, null);
+        }
+
+        if (report.TryGetProperty("nodes", out var nodes) && nodes.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var node in nodes.EnumerateArray())
+            {
+                var utm = ReadText(node, "utmContent") ?? string.Empty;
+                var reportedAt = ReadDecimal(node, "purchaseTime") is decimal seconds and > 0
+                    ? DateTimeOffset.FromUnixTimeSeconds((long)seconds).UtcDateTime
+                    : DateTime.UtcNow;
+                var orders = node.TryGetProperty("orders", out var ordersEl) && ordersEl.ValueKind == JsonValueKind.Array
+                    ? ordersEl.EnumerateArray().ToList()
+                    : [];
+
+                if (orders.Count == 0)
+                {
+                    lines.Add(new MarketplaceCommissionLineDto
+                    {
+                        ExternalOrderId = ReadText(node, "conversionId") ?? string.Empty,
+                        ShopId = shopKey,
+                        Marketplace = MarketplaceType.Shopee,
+                        TrackingCode = utm,
+                        PaidCommission = ReadDecimal(node, "totalCommission") ?? 0m,
+                        Conversions = 1,
+                        ReportedAtUtc = reportedAt
+                    });
+                    continue;
+                }
+
+                foreach (var order in orders)
+                {
+                    var items = order.TryGetProperty("items", out var itemsEl) && itemsEl.ValueKind == JsonValueKind.Array
+                        ? itemsEl.EnumerateArray().ToList()
+                        : [];
+                    var status = ReadText(order, "orderStatus");
+                    lines.Add(new MarketplaceCommissionLineDto
+                    {
+                        ExternalOrderId = ReadText(order, "orderId") ?? string.Empty,
+                        ShopId = shopKey,
+                        Marketplace = MarketplaceType.Shopee,
+                        TrackingCode = utm,
+                        PaidCommission = items.Sum(item => ReadDecimal(item, "itemTotalCommission") ?? 0m),
+                        OrderAmount = items.Sum(item => (ReadDecimal(item, "itemPrice") ?? 0m) * (ReadDecimal(item, "qty") ?? 1m)),
+                        Conversions = 1,
+                        ProductSku = items.Count == 1 ? ReadText(items[0], "itemId") : null,
+                        ReportedAtUtc = reportedAt,
+                        IsRetained = string.Equals(status, "PENDING", StringComparison.OrdinalIgnoreCase)
+                    });
+                }
+            }
+        }
+
+        var hasNext = report.TryGetProperty("pageInfo", out var pageInfo)
+                      && pageInfo.ValueKind == JsonValueKind.Object
+                      && pageInfo.TryGetProperty("hasNextPage", out var next)
+                      && next.ValueKind == JsonValueKind.True;
+        var scroll = hasNext ? ReadText(pageInfo, "scrollId") : null;
+        return (lines, hasNext, scroll);
+    }
+
+    private static string? ReadText(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value)
+            ? value.ValueKind switch
+            {
+                JsonValueKind.String => value.GetString(),
+                JsonValueKind.Number => value.GetRawText(),
+                _ => null
+            }
+            : null;
+
+    private static decimal? ReadDecimal(JsonElement element, string name)
+    {
+        if (!element.TryGetProperty(name, out var value))
+        {
+            return null;
+        }
+
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetDecimal(out var number))
+        {
+            return number;
+        }
+
+        return value.ValueKind == JsonValueKind.String
+               && decimal.TryParse(value.GetString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : null;
     }
 
     private async Task<List<MarketplaceCommissionLineDto>> FetchTikTokReportAsync(

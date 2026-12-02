@@ -1,268 +1,120 @@
-﻿using System.Security.Cryptography;
-using System.Text;
+﻿using System.Globalization;
 using System.Text.Json;
-using Microsoft.Extensions.Hosting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Ofertio.Business.Integrations.Shopee;
 using Ofertio.Business.Interfaces.Services;
-using Ofertio.Business.Service.LinkStrategies;
+using Ofertio.Core.Enums;
+using Ofertio.Database;
 using Ofertio.Database.Entity;
 
 namespace Ofertio.Infrastructure.Services.LinkStrategies;
 
-/// <summary>Integração REST com generateCustomLink da Shopee Affiliate Open API.</summary>
+/// <summary>
+/// <c>generateShortLink</c> da Shopee Affiliate Open API (GraphQL), assinado com o AppId/Secret gravados
+/// (criptografados) na <c>MarketplaceAccount</c> Shopee do cliente dono da loja.
+/// </summary>
 public sealed class ShopeeAffiliateLinkClient : IShopeeAffiliateLinkClient
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true
-    };
+    public const string GenerateShortLinkMutation =
+        "mutation($originUrl: String!, $subIds: [String]) { generateShortLink(input: { originUrl: $originUrl, subIds: $subIds }) { shortLink } }";
 
     private readonly HttpClient _httpClient;
-    private readonly ShopeeIntegrationOptions _options;
+    private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly ILogger<ShopeeAffiliateLinkClient> _logger;
-    private readonly IHostEnvironment _hostEnvironment;
-    private readonly IAffiliateLinkGenerationContext? _generationContext;
 
     public ShopeeAffiliateLinkClient(
         HttpClient httpClient,
-        IOptions<ShopeeIntegrationOptions> options,
-        ILogger<ShopeeAffiliateLinkClient> logger,
-        IHostEnvironment hostEnvironment,
-        IAffiliateLinkGenerationContext? generationContext = null)
+        IDbContextFactory<AppDbContext> dbContextFactory,
+        ILogger<ShopeeAffiliateLinkClient> logger)
     {
         _httpClient = httpClient;
-        _options = options.Value;
+        _dbContextFactory = dbContextFactory;
         _logger = logger;
-        _hostEnvironment = hostEnvironment;
-        _generationContext = generationContext;
     }
 
-    public async Task<string> GenerateCustomLinkAsync(
+    public async Task<ShopeeShortLinkResult> GenerateShortLinkAsync(
         IntegracaoLoja store,
-        string expandedProductUrl,
-        string affiliateId,
-        string? customNickname,
+        string originUrl,
+        IEnumerable<string?> subIds,
         CancellationToken cancellationToken = default)
     {
-        var appId = _options.ResolveAffiliateAppId();
-        var secret = _options.ResolveAffiliateSecret();
-
-        if (string.IsNullOrWhiteSpace(appId) || string.IsNullOrWhiteSpace(secret) || _options.IsSandboxMode)
+        var credentials = await LoadCredentialsAsync(store, cancellationToken);
+        if (credentials is null)
         {
-            _logger.LogInformation(
-                "Shopee sandbox: credenciais de afiliado vazias. Gerando URL de homologação com {TrackingCode}.",
-                _options.SandboxTrackingCode);
-
-            return ApplyCommissionTracking(expandedProductUrl, store, includeHomologAffiliate: true);
+            return ShopeeShortLinkResult.NoCredentials();
         }
+
+        var payload = ShopeeAffiliateGraphQl.BuildPayload(
+            GenerateShortLinkMutation,
+            new { originUrl, subIds = ShopeeAffiliateGraphQl.SanitizeSubIds(subIds) });
 
         try
         {
-            var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            var subIds = BuildSubIds(
-                affiliateId,
-                customNickname,
-                store.ShopId ?? string.Empty,
-                ShopeeCommissionUrlBuilder.BuildSubId(store.UserId, store.TenantId));
-            var payload = new
-            {
-                productUrl = expandedProductUrl,
-                subIds,
-                shopId = store.ShopId
-            };
-
-            var jsonBody = JsonSerializer.Serialize(payload, JsonOptions);
-            var sign = ComputeAffiliateSign(appId, secret, timestamp, jsonBody);
-            var requestUri =
-                $"{_options.GenerateCustomLinkPath.TrimStart('/')}?appId={Uri.EscapeDataString(appId)}&timestamp={timestamp}&sign={sign}";
-
-            using var request = new HttpRequestMessage(HttpMethod.Post, requestUri);
-            request.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
-            request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {store.AccessToken}");
-
+            using var request = ShopeeAffiliateGraphQl.CreateRequest(credentials.Value.AppId, credentials.Value.Secret, payload);
             using var response = await _httpClient.SendAsync(request, cancellationToken);
-            var content = await response.Content.ReadAsStringAsync(cancellationToken);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
 
-            if (!response.IsSuccessStatusCode)
+            var error = ShopeeAffiliateGraphQl.ReadError(body);
+            if (!response.IsSuccessStatusCode || error is not null)
             {
-                _logger.LogError(
-                    "Shopee generateCustomLink falhou. Status={StatusCode} StoreId={StoreId} ShopId={ShopId} ProductUrl={ProductUrl} Body={Body}",
+                _logger.LogWarning(
+                    "Shopee generateShortLink recusado. Status={Status} StoreId={StoreId} Erro={Erro}",
                     (int)response.StatusCode,
                     store.Id,
-                    store.ShopId,
-                    expandedProductUrl,
-                    content);
-
-                return ApplyCommissionTracking(expandedProductUrl, store, includeHomologAffiliate: true);
+                    error ?? response.ReasonPhrase);
+                return ShopeeShortLinkResult.Fail(error ?? $"HTTP {(int)response.StatusCode}");
             }
 
-            var link = TryExtractAffiliateUrl(content);
-            CaptureOfficialShortFromPayload(content, link);
-            if (string.IsNullOrWhiteSpace(link))
-            {
-                _logger.LogError(
-                    "Shopee não retornou customLink. StoreId={StoreId} ShopId={ShopId} ProductUrl={ProductUrl} Homolog={Homolog}",
-                    store.Id,
-                    store.ShopId,
-                    expandedProductUrl,
-                    IsHomologEnvironment());
-                return ApplyCommissionTracking(expandedProductUrl, store, includeHomologAffiliate: true);
-            }
-
-            var source = ShopeeOfficialShortUrl.IsOfficialShortener(link) ? expandedProductUrl : link;
-            return ApplyCommissionTracking(source, store, includeHomologAffiliate: false);
+            var shortLink = ParseShortLink(body);
+            return string.IsNullOrWhiteSpace(shortLink)
+                ? ShopeeShortLinkResult.Fail("Shopee não devolveu shortLink.")
+                : ShopeeShortLinkResult.Ok(shortLink);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
-            _logger.LogError(
-                ex,
-                "Falha na API de afiliados Shopee. StoreId={StoreId} ShopId={ShopId} ProductUrl={ProductUrl} ExceptionType={ExceptionType} Causa={Causa}",
-                store.Id,
-                store.ShopId,
-                expandedProductUrl,
-                ex.GetType().FullName,
-                ex.ToString());
-            return ApplyCommissionTracking(expandedProductUrl, store, includeHomologAffiliate: true);
+            _logger.LogWarning(ex, "Falha ao chamar generateShortLink da Shopee. StoreId={StoreId}", store.Id);
+            return ShopeeShortLinkResult.Fail("API de afiliados da Shopee indisponível.");
         }
     }
 
-    private bool IsHomologEnvironment() =>
-        _hostEnvironment.IsDevelopment()
-        || _hostEnvironment.IsEnvironment("Homologacao");
-
-    private string ApplyCommissionTracking(string url, IntegracaoLoja store, bool includeHomologAffiliate = false)
+    public static string? ParseShortLink(string json)
     {
-        var parsed = ShopeeProductUrlParser.TryParse(url, out var ids);
-        if (includeHomologAffiliate && !parsed)
-        {
-            return ShopeeCommissionUrlBuilder.BuildHomologConvertedLink(
-                ShopeeProductUrlParser.TryExtractShortHash(url));
-        }
-
-        var productUrl = parsed
-            ? ShopeeCommissionUrlBuilder.ToUniversalWebUrl(ids)
-            : url;
-        var source = includeHomologAffiliate ? productUrl : url;
-        var universal = parsed
-            ? ShopeeCommissionUrlBuilder.ToUniversalWebUrl(ids)
-            : url;
-
-        return ShopeeCommissionUrlBuilder.Merge(
-            source,
-            _options.SandboxTrackingCode,
-            ShopeeCommissionUrlBuilder.BuildSubId(store.UserId, store.TenantId),
-            universal,
-            affiliateId: includeHomologAffiliate ? ShopeeCommissionUrlBuilder.HomologAffiliateId : null);
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.TryGetProperty("data", out var data)
+               && data.ValueKind == JsonValueKind.Object
+               && data.TryGetProperty("generateShortLink", out var result)
+               && result.ValueKind == JsonValueKind.Object
+               && result.TryGetProperty("shortLink", out var link)
+               && link.ValueKind == JsonValueKind.String
+            ? link.GetString()
+            : null;
     }
 
-    private static IReadOnlyList<string> BuildSubIds(
-        string affiliateId,
-        string? customNickname,
-        string shopId,
-        string attributionSubId)
+    /// <summary>Só a conta do mesmo usuário e da mesma loja: usar outra conta desviaria a comissão.</summary>
+    private async Task<(string AppId, string Secret)?> LoadCredentialsAsync(
+        IntegracaoLoja store,
+        CancellationToken cancellationToken)
     {
-        var subIds = new List<string> { attributionSubId, affiliateId, shopId };
-        if (!string.IsNullOrWhiteSpace(customNickname))
-        {
-            subIds.Add(customNickname.Trim());
-        }
-
-        return subIds;
-    }
-
-    private void CaptureOfficialShortFromPayload(string content, string? customLink)
-    {
-        if (_generationContext is null)
-        {
-            return;
-        }
-
-        var official = TryExtractOfficialShortUrl(content);
-        if (string.IsNullOrWhiteSpace(official) && ShopeeOfficialShortUrl.IsOfficialShortener(customLink))
-        {
-            official = customLink;
-        }
-
-        if (!string.IsNullOrWhiteSpace(official) && ShopeeOfficialShortUrl.IsOfficialShortener(official))
-        {
-            _generationContext.OfficialShortenedShopeeUrl = ShopeeOfficialShortUrl.Sanitize(official);
-        }
-    }
-
-    private static string? TryExtractOfficialShortUrl(string content)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(content);
-            var root = doc.RootElement;
-            if (root.TryGetProperty("data", out var data))
-            {
-                foreach (var name in new[] { "shortLink", "short_link", "shortUrl", "short_url" })
-                {
-                    if (data.TryGetProperty(name, out var value))
-                    {
-                        var text = value.GetString();
-                        if (!string.IsNullOrWhiteSpace(text))
-                        {
-                            return text;
-                        }
-                    }
-                }
-            }
-        }
-        catch (JsonException)
+        if (string.IsNullOrWhiteSpace(store.ShopId) || store.UserId <= 0)
         {
             return null;
         }
 
-        return null;
-    }
+        var userKey = store.UserId.ToString(CultureInfo.InvariantCulture);
+        await using var dbContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var account = await dbContext.MarketplaceAccounts.AsNoTracking()
+            .Where(item => item.MarketplaceType == MarketplaceType.Shopee
+                           && item.IsActive
+                           && item.UserId == userKey
+                           && item.ShopId == store.ShopId)
+            .Select(item => new { item.AppKey, item.AppSecret })
+            .FirstOrDefaultAsync(cancellationToken);
 
-    private static string? TryExtractAffiliateUrl(string content)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(content);
-            var root = doc.RootElement;
-
-            if (root.TryGetProperty("data", out var data))
-            {
-                if (data.TryGetProperty("customLink", out var customLink))
-                {
-                    return customLink.GetString();
-                }
-
-                if (data.TryGetProperty("affiliate_url", out var affiliateUrl))
-                {
-                    return affiliateUrl.GetString();
-                }
-
-                if (data.TryGetProperty("shortLink", out var shortLink))
-                {
-                    return shortLink.GetString();
-                }
-            }
-
-            if (root.TryGetProperty("customLink", out var rootCustomLink))
-            {
-                return rootCustomLink.GetString();
-            }
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-
-        return null;
-    }
-
-    private static string ComputeAffiliateSign(string appId, string secret, long timestamp, string jsonBody)
-    {
-        var baseString = $"{appId}{timestamp}{jsonBody}";
-        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
-        var hash = hmac.ComputeHash(Encoding.UTF8.GetBytes(baseString));
-        return Convert.ToHexString(hash).ToLowerInvariant();
+        return account is null
+               || string.IsNullOrWhiteSpace(account.AppKey)
+               || string.IsNullOrWhiteSpace(account.AppSecret)
+            ? null
+            : (account.AppKey.Trim(), account.AppSecret.Trim());
     }
 }

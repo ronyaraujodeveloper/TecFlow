@@ -2492,10 +2492,6 @@ html, body {
 }
 
 .legal-header,
-.legal-footer {
-    padding: 0.6rem 0;
-}
-
 .legal-nav a,
 .legal-links a {
     text-decoration: none;

@@ -17,11 +17,6 @@
             @Body
         </article>
     </main>
-    <footer class="legal-footer border-top bg-white">
-        <div class="container small text-muted">
-            @LegalRoutes.ProductName é um produto da @LegalRoutes.CompanyName, CNPJ @LegalRoutes.CompanyCnpj, @LegalRoutes.CompanyCity.
-            Contato: <a href="mailto:@LegalRoutes.ContactEmail">@LegalRoutes.ContactEmail</a>
-        </div>
-    </footer>
+    <SiteFooter />
 </div>
 <CookieConsentBanner @rendermode="@(new InteractiveServerRenderMode(prerender: false))" />

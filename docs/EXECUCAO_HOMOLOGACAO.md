@@ -94,6 +94,11 @@ O banco da homologação é **só dela** (volume `ofertio_sqlserver_data`). O de
 - **WhatsApp:** `/integracoes/whatsapp` (Canais › WhatsApp › Conexão WhatsApp) mostra a instância conectada; uma mensagem com link é convertida e respondida.
 - **Telegram:** o UserBot conecta com a sessão do volume, e o webhook do bot fica registrado em `https://dev.ofertio.com.br`.
 - **Comentários de redes sociais** (RabbitMQ): só funcionam aqui; no dev, o RabbitMQ fica desligado.
+- **Shopee** ([`rules/marketplaces-oauth.md`](./rules/marketplaces-oauth.md), seção 6.1):
+  - a homologação usa o ambiente de **teste** da Shopee (`partner.test-stable.shopeemobile.com`). O Partner ID e a Partner Key de teste ficam no cofre do Master da homologação. Sem eles, a parte de loja roda em sandbox e o `ShopeeShopMaintenanceWorker` não faz nada;
+  - a URL de push cadastrada no console da Shopee é `https://dev.ofertio.com.br/api/webhooks/shopee`, igual, caractere a caractere, a `Integrations:Shopee:WebhookCallbackUrl` (a assinatura usa a URL inteira);
+  - Minhas Lojas → conectar Shopee mostra os campos AppId e Secret da Open API de afiliados. Com eles, o Gerador de Links devolve `https://s.shopee.com.br/...`; sem eles, o link sai direto, com o aviso de comissão não garantida;
+  - `docker logs ofertio-api --tail 200 | grep -i shopee`: sem `Invalid Signature` nem `error_auth`.
 - `docker logs ofertio-api --tail 50` sem erro de banco, RabbitMQ ou Data Protection.
 - `docker stats --no-stream`: total perto de 2,5 a 3,5 GB.
 
@@ -112,6 +117,22 @@ git switch feat/xyz
 ```
 
 Em até ~3 minutos chega a notificação. A ida para a produção é **merge da tarefa na `main`** ([`EXECUCAO_PRODUCAO.md`](./EXECUCAO_PRODUCAO.md), fase 1), não da `homologacao`, que pode ter tarefas ainda não aprovadas.
+
+**Pasta de trabalho com alterações de outra tarefa ou sessão:** não use `git switch` (as alterações iriam junto ou o merge travaria). Faça o mesmo merge numa *worktree* temporária, que é uma segunda pasta do mesmo repositório, e não toque na pasta de trabalho:
+
+```powershell
+$wt = "$env:TEMP\ofertio-hml-merge"
+git worktree add $wt homologacao
+git -C $wt pull --ff-only origin homologacao
+git -C $wt merge --no-ff feat/xyz
+dotnet build "$wt\Ofertio.CI.slnf" -c Release; dotnet test "$wt\Ofertio.Tests\Ofertio.Tests.csproj" -c Release --no-build
+git -C $wt push origin homologacao
+git worktree remove --force $wt
+```
+
+Para validar antes do push, use o `Ofertio.CI.slnf` (o mesmo filtro da CI): a `Ofertio.sln` referencia um projeto fora do repositório (`Tecso.LerArquivos`), que só existe na pasta de trabalho.
+
+**Encoding:** todo arquivo `.cs`, `.razor`, `.json`, `.css`, `.html`, `.md` e `.ps1` vai para o git em UTF-8 **com BOM** ([`rules/encoding-standards.md`](./rules/encoding-standards.md)). A esteira roda o `NormalizarEncodingPrecoce.ps1` só na pasta dela; o que chegar sem BOM continua sem BOM no repositório. Antes do commit, rode `.\NormalizarEncodingPrecoce.ps1` na pasta de trabalho.
 
 **Realinhar a `homologacao` com a `main`** (quando ela acumular tarefas recusadas ou abandonadas). É a única branch em que reescrever o histórico é permitido:
 
@@ -165,6 +186,8 @@ cd C:\Programacao\Tecso.Ofertio.Homologacao
 | Limites de memória | sem limite | `mem_limit` por serviço + `DOTNET_gcServer=0` | Docker limitado a 5 GB |
 | Evolution API (WhatsApp) | não documentada na VPS | `ofertio-evolution` v2.3.7 + Postgres 15 | integração WhatsApp |
 | URLs públicas da API | appsettings de produção | `Telegram__WebhookBaseUrl`, `Ofertio__ShortLinks__PublicBaseUrl`, `Email__PublicBaseUrl` = `https://dev.ofertio.com.br` | domínio de homologação |
+| Shopee Open Platform | `partner.shopeemobile.com`, push em `https://ofertio.com.br/api/webhooks/shopee` | `partner.test-stable.shopeemobile.com`, push em `https://dev.ofertio.com.br/api/webhooks/shopee` (`appsettings.Homologacao.json`) | partner de teste da Shopee, sem lojas reais |
+| Atalhos de homologação (`code_*`, tokens fictícios, URL sandbox) | desligados | ligados, exceto o OAuth da plataforma que tiver credencial real no cofre | testar telas sem conta real, sem risco na produção |
 | Banco | `Ofertio` só da produção | `Ofertio` só da homologação (o dev usa o SQLEXPRESS) | cada ambiente com o seu banco |
 
 ## O que não fazer

@@ -372,7 +372,7 @@ public class AffiliateAnalyticsService : IAffiliateAnalyticsService
                 lines.AddRange(await FetchShopeeConversionReportAsync(
                     account.AppKey!.Trim(),
                     account.AppSecret!.Trim(),
-                    account.ShopId,
+                    account.ShopId ?? string.Empty,
                     startUtc,
                     endUtc,
                     cancellationToken));

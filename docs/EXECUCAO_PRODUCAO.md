@@ -28,7 +28,19 @@ git merge --no-ff feat/xyz
 git push origin main
 ```
 
-3. Confira se o CI da `main` ficou verde (aba Actions do GitHub). Se ficou vermelho, corrija antes de seguir.
+   **Pasta de trabalho ocupada** (alterações de outra tarefa ou sessão, ou a `main` já aberta com arquivos no stage): faça o merge numa *worktree* temporária e depois só avance a pasta por fast-forward, que preserva o stage:
+
+```powershell
+$wt = "$env:TEMP\ofertio-main-merge"
+git fetch origin
+git worktree add --detach $wt origin/main
+git -C $wt merge --no-ff feat/xyz
+git -C $wt push origin HEAD:main
+git worktree remove --force $wt
+git merge --ff-only origin/main      # só se a pasta de trabalho estiver na main
+```
+
+3. Confira se o CI da `main` ficou verde (aba Actions do GitHub, ou `gh run list --branch main --limit 1`). Se ficou vermelho, corrija antes de seguir. Aviso amarelo (ex.: nulo, CS8604) não bloqueia, mas abra uma tarefa para corrigir.
 4. Se houver migrations novas desde a última aplicada na produção, gere o script idempotente e versione em `scripts/producao/`. Os valores vêm do `.env` da **pasta da homologação**, porque a pasta de trabalho não tem mais `.env` (o dev usa o `.env.dev`):
 
 ```powershell
@@ -49,6 +61,8 @@ docker exec ofertio-db bash -c 'SQLCMDPASSWORD=$MSSQL_SA_PASSWORD /opt/mssql-too
 Bloco de `migrationBuilder.Sql` que cita coluna removida depois precisa estar dentro de `EXEC(N'...')`, senão o script idempotente falha na compilação. Commit e push do script na `main` antes da fase 2.
 
 ## Fase 2 — Atualizar o código na VPS
+
+**Acesso:** o agente só entra na VPS com uma chave SSH já autorizada em `/root/.ssh/authorized_keys`. Teste com `ssh -o BatchMode=yes root@138.199.212.202 'cd /var/www/ofertio && git rev-parse --short HEAD'`. Se responder `Permission denied`, pare e combine com o usuário: ou ele autoriza a chave pública da máquina, ou ele mesmo roda as fases 2 a 4 e cola a saída da fase 4 na conversa. Não peça a senha do root no chat (ela ficaria no histórico).
 
 ```bash
 cd /var/www/ofertio
@@ -112,6 +126,19 @@ O esperado:
 - `Hosting environment: Production`, `Bus started: rabbitmq://rabbitmq/`, sem `CryptographicException` (as chaves do Data Protection foram preservadas);
 - o login com Google funciona; uma imagem enviada aparece (`/uploads/...` responde `200`);
 - o log da API fica pequeno (limite 3 × 50 MB; o exportador de console do OpenTelemetry está desligado).
+
+**Shopee** ([`rules/marketplaces-oauth.md`](./rules/marketplaces-oauth.md), seção 6.1). Com `Hosting environment: Production`, os atalhos de homologação ficam desligados: sem credencial real, a Shopee falha com erro claro em vez de simular sucesso.
+
+```bash
+docker logs ofertio-api --tail 500 2>&1 | grep -iE "Shopee Open Platform sem credenciais|Invalid Signature|error_auth|Loja Shopee .* desativada"
+curl -s -o /dev/null -w 'webhook-shopee:%{http_code}\n' -X POST https://ofertio.com.br/api/webhooks/shopee -d '{}'
+```
+
+- Sem linhas no primeiro comando, ou só a de credenciais se o app da Shopee ainda não foi cadastrado.
+- O webhook sem assinatura responde `401`: a rota está no ar e recusa push falso.
+- O console da Shopee (open.shopee.com → app → Push Mechanism) tem a URL `https://ofertio.com.br/api/webhooks/shopee`, e o cofre do Master da produção tem o Partner ID e a Partner Key de **produção** (os de teste ficam só na homologação).
+
+Migrations: a última aplicada na produção continua `20261119225813_AddMenuItemKindAndComponents`. As entregas da Shopee (02/12/2026) não criaram migration.
 
 Se um container reiniciar, leia `docker logs <nome> --tail 80` antes de alterar outra coisa. Se o login Google devolver 500, leia o log da API no horário do `POST /api/auth/tiktok/login`.
 

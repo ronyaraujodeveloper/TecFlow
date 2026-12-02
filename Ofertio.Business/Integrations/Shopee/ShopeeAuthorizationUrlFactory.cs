@@ -33,7 +33,7 @@ public static class ShopeeAuthorizationUrlFactory
         return $"{baseUrl.TrimEnd('/')}/{path}";
     }
 
-    public static string BuildSandboxFallback(string redirectUri, string? state)
+    public static string BuildSandboxFallback(string redirectUri, string? state, string? authPartnerUrl = null)
     {
         var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var stateValue = string.IsNullOrWhiteSpace(state)
@@ -42,7 +42,7 @@ public static class ShopeeAuthorizationUrlFactory
         var redirect = AppendQuery(redirectUri, "state", stateValue);
 
         return AppendQuery(
-            AuthPartnerAbsoluteUrl,
+            string.IsNullOrWhiteSpace(authPartnerUrl) ? AuthPartnerAbsoluteUrl : authPartnerUrl,
             ("partner_id", SandboxPartnerId),
             ("timestamp", timestamp.ToString()),
             ("sign", "homolog-sandbox"),

@@ -287,7 +287,7 @@ Orquestração de engajamento (comentários, mensagens e links), conciliação f
 
 - [ ] **17.3.** Meta for Developers: Criar app tipo Consumidor/Empresa e obter credenciais de Login do Facebook.
 
-- [ ] **17.4.** Shopee Open Platform: Solicitar acesso à Affiliate API e à V2 Open API de gerenciamento de lojas.
+- [ ] **17.4.** Shopee Open Platform: Solicitar acesso à Affiliate API e à V2 Open API de gerenciamento de lojas. O código está pronto desde 02/12/2026 (link oficial, refresh, webhook, polling, venda por link); falta o cadastro do app e das credenciais no cofre.
 
 - [ ] **17.5.** TikTok Developer / Shop Academy: Credenciamento empresarial para APIs de afiliados e login unificado.
 
@@ -340,7 +340,7 @@ Orquestração de engajamento (comentários, mensagens e links), conciliação f
 - [ ] **19.3.3. Teste do Circuito Fechado (Ponta a Ponta):** Efetuar login por e-mail no sistema, colar a URL real de uma cadeira/produto da Shopee, converter, copiar o link de comissão e validar o registro no SQL Server (`Ofertio` / `ShortAffiliateLinks`).
 
 #### 19.4. Link Encurtado
-- [ ] **19.4.1. Encurtar link Shopee
+- [x] **19.4.1. Encurtar link Shopee:** link curto oficial (`generateShortLink`, `s.shopee.com.br/...`) assinado com o AppId/Secret do próprio cliente (02/12/2026); sem credencial, Universal Link com aviso. Ver [`rules/marketplaces-oauth.md`](./rules/marketplaces-oauth.md), seção 6.1.
 
 #### 19.5. Extração de Metadados de Produto (Nome e Preço) e Reformulação do Histórico de Links
 - [x] 19.5.1. Migração do Modelo de Dados (EF Core & SQL Server): Atualizar a entidade ShortAffiliateLink no Entity Framework Core para incluir as propriedades ProductName (nvarchar(255)), ProductPrice (decimal(18,2)) e ProductImageUrl (nvarchar(500)). Executar dotnet ef migrations add AddProductMetadataToLinks e dotnet ef database update para sincronizar o banco de dados.
@@ -735,8 +735,8 @@ O serviço de escuta do UserBot (`WTelegramClient`) requer acesso de leitura/esc
     - Consulta de endpoints públicos `/items/{Item_ID}` e `/offers` sem necessidade de token de usuário final.
     - Busca `sites/MLB/search` com token OAuth obtido em **Minhas Lojas** (`authorization_code` ➔ `APP_USR-…` + refresh persistido na loja ML; placeholder do Universal Link ignorado).
     - Captura automática de `original_price`, `price`, `status`, estoque disponível e condições de frete.
-  - **Shopee Affiliate Open API (`ShopeeApiService`):**
-    - Integração via `AppKey` / `AppSecret` com assinatura HMAC-SHA256 no header da requisição.
+  - **Shopee Affiliate Open API (`ShopeeAffiliateOfferService`; o antigo `ShopeeApiService` era stub e foi removido em 02/12/2026):**
+    - Integração via AppId / Secret com o header oficial `SHA256 Credential=..., Timestamp=..., Signature=sha256(AppId+Timestamp+Payload+Secret)` (SHA256 simples, não HMAC).
     - Consulta ao endpoint `productOfferV2` para buscar detalhes do item, taxa de comissão e cupons de loja vigentes.
   - **Amazon Product Advertising API (`AmazonPaApiService` - PA-API 5.0):**
     - Integração HMAC via chave de associado Amazon para requisições `GetItems` e `SearchItems`.

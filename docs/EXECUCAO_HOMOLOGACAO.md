@@ -98,7 +98,10 @@ O banco da homologação é **só dela** (volume `ofertio_sqlserver_data`). O de
   - a homologação usa o ambiente de **teste** da Shopee (`partner.test-stable.shopeemobile.com`). O Partner ID e a Partner Key de teste ficam no cofre do Master da homologação. Sem eles, a parte de loja roda em sandbox e o `ShopeeShopMaintenanceWorker` não faz nada;
   - a URL de push cadastrada no console da Shopee é `https://dev.ofertio.com.br/api/webhooks/shopee`, igual, caractere a caractere, a `Integrations:Shopee:WebhookCallbackUrl` (a assinatura usa a URL inteira);
   - Minhas Lojas → conectar Shopee mostra os campos AppId e Secret da Open API de afiliados. Com eles, o Gerador de Links devolve `https://s.shopee.com.br/...`; sem eles, o link sai direto, com o aviso de comissão não garantida;
-  - `docker logs ofertio-api --tail 200 | grep -i shopee`: sem `Invalid Signature` nem `error_auth`.
+  - ao salvar AppId/Secret errados, o modal recusa com a mensagem da Shopee; com as chaves certas, salva;
+  - **venda por link:** a migration `AddAffiliateConversions` é aplicada pela esteira (backup `Ofertio-pre-hml.bak` antes). Uma hora depois de subir, o `ShopeeConversionSyncWorker` importa os últimos 30 dias; no Histórico de links, o link que vendeu mostra "N vendas · R$ X";
+  - **Radar:** buscar com "Mais vendidos" ou "Maior comissão" muda a ordem dos itens da Shopee; "Carregar mais" traz itens novos da Shopee;
+  - `docker logs ofertio-api --tail 200 | grep -i shopee`: sem `Invalid Signature`, `error_auth` nem `conversionReport` recusado.
 - `docker logs ofertio-api --tail 50` sem erro de banco, RabbitMQ ou Data Protection.
 - `docker stats --no-stream`: total perto de 2,5 a 3,5 GB.
 

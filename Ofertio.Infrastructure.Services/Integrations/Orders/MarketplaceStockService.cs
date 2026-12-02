@@ -76,6 +76,26 @@ public class MarketplaceStockService : IMarketplaceStockService
         });
     }
 
+    public Task<int?> RestoreLocalStockAsync(
+        string shopId,
+        string externalSkuId,
+        int quantity,
+        MarketplaceType type,
+        CancellationToken cancellationToken = default)
+    {
+        var key = $"{type}:{shopId}:{externalSkuId}";
+        return _stockGate.RunAsync(key, async () =>
+        {
+            var product = await _productRepository.GetByMarketplaceSkuAsync(shopId, type, externalSkuId);
+            if (product is null)
+            {
+                return (int?)null;
+            }
+
+            return await _productRepository.AdjustStockAsync(product.Id, quantity, cancellationToken);
+        });
+    }
+
     public Task<bool> UpdatePlatformStockAsync(
         string shopId,
         string externalSkuId,
@@ -104,20 +124,10 @@ public class MarketplaceStockService : IMarketplaceStockService
             return false;
         }
 
-        if (!long.TryParse(product.ExternalProductId, out var itemId))
+        if (!TryResolveShopeeItemAndModel(product.ExternalProductId, product.SkuCode, out var itemId, out var modelId))
         {
-            var parts = product.ExternalProductId.Split('-', 2);
-            if (!long.TryParse(parts[0], out itemId))
-            {
-                return false;
-            }
-        }
-
-        long modelId = 0;
-        if (product.SkuCode?.Contains('-') == true &&
-            long.TryParse(product.SkuCode.Split('-')[^1], out var parsedModel))
-        {
-            modelId = parsedModel;
+            _logger.LogWarning("Produto {ProductId} sem item_id Shopee válido; estoque não enviado.", product.Id);
+            return false;
         }
 
         var accessToken = await _authService.GetValidTokenAsync(shopId, MarketplaceType.Shopee, cancellationToken);
@@ -131,7 +141,8 @@ public class MarketplaceStockService : IMarketplaceStockService
                     ModelId = modelId,
                     SellerStock =
                     [
-                        new ShopeeSellerStockUpdate { LocationId = string.Empty, Stock = newQuantity }
+                        // location_id só para vendedor com vários armazéns; vazio a Shopee pode recusar.
+                        new ShopeeSellerStockUpdate { LocationId = null, Stock = newQuantity }
                     ]
                 }
             ]
@@ -141,7 +152,83 @@ public class MarketplaceStockService : IMarketplaceStockService
         var url = BuildShopeeSignedUrl(_shopeeOptions.UpdateStockPath, shopId, accessToken);
         using var content = new StringContent(bodyJson, Encoding.UTF8, "application/json");
         using var response = await _shopeeClient.PostAsync(url, content, cancellationToken);
-        return response.IsSuccessStatusCode;
+        var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+        var failure = ReadShopeeStockFailure(responseBody);
+        if (!response.IsSuccessStatusCode || failure is not null)
+        {
+            _logger.LogWarning(
+                "Shopee update_stock recusado. Shop={ShopId} Item={ItemId} Model={ModelId} Status={Status} Erro={Erro}",
+                shopId, itemId, modelId, (int)response.StatusCode, failure);
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// item_id e model_id para o update_stock. Formato novo: ExternalProductId "itemId-modelId" (variação).
+    /// Produto antigo só com itemId: model_id vem do SKU apenas quando ele é o SKU gerado "itemId-modelId";
+    /// SKU do vendedor (ex.: CAMISA-P, ABC-123) não carrega model_id e vira item sem variação (model_id 0).
+    /// </summary>
+    public static bool TryResolveShopeeItemAndModel(string? externalProductId, string? skuCode, out long itemId, out long modelId)
+    {
+        itemId = 0;
+        modelId = 0;
+        if (string.IsNullOrWhiteSpace(externalProductId))
+        {
+            return false;
+        }
+
+        var parts = externalProductId.Trim().Split('-', 2);
+        if (!long.TryParse(parts[0], out itemId))
+        {
+            return false;
+        }
+
+        if (parts.Length == 2 && long.TryParse(parts[1], out var fromExternal))
+        {
+            modelId = fromExternal;
+            return true;
+        }
+
+        var generatedPrefix = $"{itemId}-";
+        if (skuCode?.StartsWith(generatedPrefix, StringComparison.Ordinal) == true
+            && long.TryParse(skuCode[generatedPrefix.Length..], out var fromSku))
+        {
+            modelId = fromSku;
+        }
+
+        return true;
+    }
+
+    /// <summary>A Shopee responde HTTP 200 com <c>error</c> ou com itens em <c>failure_list</c>.</summary>
+    public static string? ReadShopeeStockFailure(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(error.GetString()))
+            {
+                var message = root.TryGetProperty("message", out var msg) ? msg.GetString() : null;
+                return $"{error.GetString()}: {message}";
+            }
+
+            if (root.TryGetProperty("response", out var response) && response.ValueKind == JsonValueKind.Object
+                && response.TryGetProperty("failure_list", out var failures) && failures.ValueKind == JsonValueKind.Array
+                && failures.GetArrayLength() > 0)
+            {
+                var first = failures[0];
+                return first.TryGetProperty("failed_reason", out var reason) ? reason.GetString() : first.GetRawText();
+            }
+
+            return null;
+        }
+        catch (JsonException)
+        {
+            return "Resposta inválida da Shopee.";
+        }
     }
 
     private async Task<bool> PushTikTokStockAsync(

@@ -328,10 +328,17 @@ public class AffiliateAnalyticsService : IAffiliateAnalyticsService
         }
     }
 
+    /// <remarks>
+    /// purchaseTimeStart/End são <c>Int</c> (segundos Unix) no schema; limit máximo 500. O <c>scrollId</c> vale 30 s e é de
+    /// uso único: a próxima página é pedida na sequência. <c>hasNextPage</c> não é documentado, então a página seguinte
+    /// é pedida enquanto vier scrollId e a página vier cheia.
+    /// </remarks>
     public const string ShopeeConversionReportQuery =
-        "query($start: Int64, $end: Int64, $scrollId: String) { conversionReport(purchaseTimeStart: $start, purchaseTimeEnd: $end, limit: 500, scrollId: $scrollId) "
-        + "{ nodes { purchaseTime clickTime conversionId totalCommission utmContent orders { orderId orderStatus items { itemId itemPrice qty itemTotalCommission } } } "
-        + "pageInfo { hasNextPage scrollId } } }";
+        "query($start: Int, $end: Int, $scrollId: String) { conversionReport(purchaseTimeStart: $start, purchaseTimeEnd: $end, limit: 500, scrollId: $scrollId) "
+        + "{ nodes { purchaseTime clickTime conversionId totalCommission utmContent orders { orderId orderStatus items { itemId itemPrice actualAmount qty itemTotalCommission } } } "
+        + "pageInfo { scrollId } } }";
+
+    public const int ShopeeReportPageSize = 500;
 
     private const int ShopeeReportMaxPages = 20;
 
@@ -476,10 +483,16 @@ public class AffiliateAnalyticsService : IAffiliateAnalyticsService
 
                 foreach (var order in orders)
                 {
+                    var status = ReadText(order, "orderStatus");
+                    // CANCELLED não gera comissão; UNPAID e PENDING ainda podem ser cancelados (retidos).
+                    if (string.Equals(status, "CANCELLED", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
                     var items = order.TryGetProperty("items", out var itemsEl) && itemsEl.ValueKind == JsonValueKind.Array
                         ? itemsEl.EnumerateArray().ToList()
                         : [];
-                    var status = ReadText(order, "orderStatus");
                     lines.Add(new MarketplaceCommissionLineDto
                     {
                         ExternalOrderId = ReadText(order, "orderId") ?? string.Empty,
@@ -487,22 +500,25 @@ public class AffiliateAnalyticsService : IAffiliateAnalyticsService
                         Marketplace = MarketplaceType.Shopee,
                         TrackingCode = utm,
                         PaidCommission = items.Sum(item => ReadDecimal(item, "itemTotalCommission") ?? 0m),
-                        OrderAmount = items.Sum(item => (ReadDecimal(item, "itemPrice") ?? 0m) * (ReadDecimal(item, "qty") ?? 1m)),
+                        OrderAmount = items.Sum(item => ReadDecimal(item, "actualAmount")
+                                                        ?? (ReadDecimal(item, "itemPrice") ?? 0m) * (ReadDecimal(item, "qty") ?? 1m)),
                         Conversions = 1,
                         ProductSku = items.Count == 1 ? ReadText(items[0], "itemId") : null,
                         ReportedAtUtc = reportedAt,
-                        IsRetained = string.Equals(status, "PENDING", StringComparison.OrdinalIgnoreCase)
+                        IsRetained = !string.Equals(status, "COMPLETED", StringComparison.OrdinalIgnoreCase)
                     });
                 }
             }
         }
 
-        var hasNext = report.TryGetProperty("pageInfo", out var pageInfo)
-                      && pageInfo.ValueKind == JsonValueKind.Object
-                      && pageInfo.TryGetProperty("hasNextPage", out var next)
-                      && next.ValueKind == JsonValueKind.True;
-        var scroll = hasNext ? ReadText(pageInfo, "scrollId") : null;
-        return (lines, hasNext, scroll);
+        var nodeCount = report.TryGetProperty("nodes", out var nodesForCount) && nodesForCount.ValueKind == JsonValueKind.Array
+            ? nodesForCount.GetArrayLength()
+            : 0;
+        var scroll = report.TryGetProperty("pageInfo", out var pageInfo) && pageInfo.ValueKind == JsonValueKind.Object
+            ? ReadText(pageInfo, "scrollId")
+            : null;
+        var hasNext = !string.IsNullOrWhiteSpace(scroll) && nodeCount >= ShopeeReportPageSize;
+        return (lines, hasNext, hasNext ? scroll : null);
     }
 
     private static string? ReadText(JsonElement element, string name) =>

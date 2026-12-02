@@ -10,11 +10,14 @@ public sealed class IntegracaoLojaPendingLink
 
     /// <summary>Callback OAuth da origem onde o usuário iniciou (sessão autenticada).</summary>
     public string? CallbackUri { get; init; }
+
+    /// <summary>Usuário (NameIdentifier) que iniciou o OAuth: o retorno só vale para ele (anti-CSRF).</summary>
+    public string? OwnerUserId { get; init; }
 }
 
 public interface IIntegracaoLojaPendingLinkStore
 {
-    string Create(MarketplaceType platformType, string friendlyName, string? callbackUri);
+    string Create(MarketplaceType platformType, string friendlyName, string? callbackUri, string? ownerUserId);
 
     IntegracaoLojaPendingLink? Peek(string ticketId);
 

@@ -11,20 +11,17 @@ namespace Ofertio.Business.Pipelines
     public class PublicacaoPipeline
     {
         private readonly ITikTokShopApi _tikTokApi;
-        private readonly IShopeeApi _shopeeApi;
         private readonly IMetricRepository _metricRepository;
         private readonly IScoreService _scoreService;
         private readonly ILogger<PublicacaoPipeline> _logger;
 
         public PublicacaoPipeline(
             ITikTokShopApi tikTokApi,
-            IShopeeApi shopeeApi,
             IMetricRepository metricaRepo,
             IScoreService scoreService,
             ILogger<PublicacaoPipeline> logger)
         {
             _tikTokApi = tikTokApi;
-            _shopeeApi = shopeeApi;
             _metricRepository = metricaRepo;
             _scoreService = scoreService;
             _logger = logger;
@@ -73,18 +70,8 @@ namespace Ofertio.Business.Pipelines
                 _logger.LogWarning("PublicaÃ§Ã£o: nenhum produto disponÃ­vel para TikTok Shop.");
             }
 
-            var produtoParaPublicacaoShopee = produtos.LastOrDefault();
-            if (produtoParaPublicacaoShopee != null)
-            {
-                await _shopeeApi.PublicarAnuncioAsync(produtoParaPublicacaoShopee);
-                _logger.LogInformation(
-                    "Publicado na Shopee para o produto: {ProdutoNome}",
-                    produtoParaPublicacaoShopee.Name);
-            }
-            else
-            {
-                _logger.LogWarning("PublicaÃ§Ã£o: nenhum produto disponÃ­vel para Shopee.");
-            }
+            // Shopee: o Ofertio só gera link de afiliado (Affiliate Open API); não publica anúncio.
+            // O passo antigo chamava um stub que nunca publicou nada.
         }
     }
 }

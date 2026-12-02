@@ -100,7 +100,7 @@ public class MarketplaceAuthControllerTests
     }
 
     [Fact]
-    public async Task GetPlatformAuthorizationUrl_ShouldReturnOkSandboxUrl_WhenShopeeServiceThrows()
+    public async Task GetPlatformAuthorizationUrl_ShouldReturnBadRequest_WhenShopeeIsNotConfigured()
     {
         var auth = new Mock<IMarketplaceAuthService>();
         auth.Setup(s => s.GenerateAuthorizationUrl(
@@ -108,6 +108,28 @@ public class MarketplaceAuthControllerTests
                 "https://localhost:7002/integracoes/oauth/callback",
                 "ticket-1"))
             .Throws(new InvalidOperationException("Configure Integrations:Shopee:PartnerId e PartnerKey."));
+
+        var controller = CreateController(auth: auth.Object);
+        var result = await controller.GetPlatformAuthorizationUrl(
+            "shopee",
+            "https://localhost:7002/integracoes/oauth/callback",
+            "ticket-1",
+            "Loja Homolog",
+            null);
+
+        // Antes virava uma URL sandbox falsa; agora o erro de configuração aparece para quem conecta.
+        Assert.IsType<BadRequestObjectResult>(result.Result);
+    }
+
+    [Fact]
+    public async Task GetPlatformAuthorizationUrl_ShouldReturnOkSandboxUrl_WhenShopeeFailsOutsideProduction()
+    {
+        var auth = new Mock<IMarketplaceAuthService>();
+        auth.Setup(s => s.GenerateAuthorizationUrl(
+                MarketplaceType.Shopee,
+                "https://localhost:7002/integracoes/oauth/callback",
+                "ticket-1"))
+            .Throws(new FormatException("falha inesperada"));
 
         var controller = CreateController(auth: auth.Object);
         var result = await controller.GetPlatformAuthorizationUrl(

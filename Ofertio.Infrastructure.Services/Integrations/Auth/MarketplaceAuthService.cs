@@ -332,7 +332,7 @@ public class MarketplaceAuthService : IMarketplaceAuthService
         try
         {
             OAuthTokenPayload tokenPayload;
-            if (ShouldSkipRemoteOAuth(code))
+            if (ShouldSkipRemoteOAuth(type, code))
             {
                 _logger.LogWarning(
                     "Pulando OAuth remoto da Shopee/TikTok para {Marketplace} shop {ShopId} (homologação/code_*).",
@@ -401,7 +401,7 @@ public class MarketplaceAuthService : IMarketplaceAuthService
             return new MarketplaceTokenResult
             {
                 Success = true,
-                Descricao = ShouldSkipRemoteOAuth(code)
+                Descricao = ShouldSkipRemoteOAuth(type, code)
                     ? HomologMarketplaceAuth.ManualLinkSuccessMessage
                     : "Tokens armazenados com sucesso.",
                 ShopId = shopId,
@@ -676,9 +676,13 @@ public class MarketplaceAuthService : IMarketplaceAuthService
     {
         try
         {
-            var usingSandbox = !ShopeeAuthorizationUrlFactory.HasLiveCredentials(
-                _shopeeOptions.PartnerId,
-                _shopeeOptions.PartnerKey);
+            var usingSandbox = !_shopeeOptions.HasPartnerCredentials;
+            if (usingSandbox && !AllowsHomologShortcuts())
+            {
+                // Produção sem PartnerId/PartnerKey: erro claro em vez de URL falsa que a Shopee recusaria.
+                throw new InvalidOperationException(
+                    $"Configure {ShopeeIntegrationOptions.SectionName}:PartnerId e PartnerKey no cofre do Master.");
+            }
 
             var partnerId = ShopeeAuthorizationUrlFactory.ResolvePartnerId(_shopeeOptions.PartnerId);
             var partnerKey = ShopeeAuthorizationUrlFactory.ResolvePartnerKey(_shopeeOptions.PartnerKey);
@@ -720,12 +724,17 @@ public class MarketplaceAuthService : IMarketplaceAuthService
 
             return AppendQuery(authUrl, query);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (AllowsHomologShortcuts())
         {
-            _logger.LogError(ex, "Falha ao assinar URL OAuth Shopee. Usando fallback sandbox.");
+            _logger.LogError(ex, "Falha ao assinar URL OAuth Shopee. Usando fallback sandbox (só dev/homologação).");
             return ShopeeAuthorizationUrlFactory.BuildSandboxFallback(redirectUri, state);
         }
     }
+
+    /// <summary>Atalhos de homologação (URL sandbox, tokens fictícios) só existem em Development e Homologacao.</summary>
+    private bool AllowsHomologShortcuts() =>
+        string.Equals(_hostEnvironment.EnvironmentName, "Development", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(_hostEnvironment.EnvironmentName, "Homologacao", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Troca oficial: <c>GET /api/v2/token/get?app_key&amp;app_secret&amp;auth_code&amp;grant_type=authorized_code</c> (sem assinatura).</summary>
     private async Task<OAuthTokenPayload> ExchangeTikTokCodeAsync(string code, CancellationToken cancellationToken)
@@ -955,8 +964,16 @@ public class MarketplaceAuthService : IMarketplaceAuthService
         }
     }
 
-    private bool ShouldSkipRemoteOAuth(string code) =>
-        HomologMarketplaceAuth.ShouldSkipRemoteOAuth(_hostEnvironment.EnvironmentName, code);
+    private bool ShouldSkipRemoteOAuth(MarketplaceType type, string code) =>
+        HomologMarketplaceAuth.ShouldSkipRemoteOAuth(
+            _hostEnvironment.EnvironmentName,
+            code,
+            hasLiveCredentials: type switch
+            {
+                MarketplaceType.Shopee => _shopeeOptions.HasPartnerCredentials,
+                MarketplaceType.TikTokShop => TikTok.HasAppCredentials,
+                _ => false
+            });
 
     private async Task PersistMarketplaceAccountAsync(MarketplaceAccount account, CancellationToken cancellationToken)
     {

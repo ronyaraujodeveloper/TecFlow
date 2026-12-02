@@ -44,7 +44,11 @@ public static class IntegracoesEndpointExtensions
 
         var redirectUri = OAuthRedirectUriNormalizer.Normalize(
             $"{httpContext.Request.Scheme}://{httpContext.Request.Host}{OAuthRedirectUriNormalizer.CallbackPath}");
-        var ticket = pendingLinkStore.Create(platform, friendlyName, redirectUri);
+        var ticket = pendingLinkStore.Create(
+            platform,
+            friendlyName,
+            redirectUri,
+            httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier));
 
         try
         {
@@ -121,6 +125,14 @@ public static class IntegracoesEndpointExtensions
         if (pending is null)
         {
             return Results.Redirect("/minhas-lojas?link=failed&message=" + Uri.EscapeDataString("Sessão OAuth expirada. Tente novamente."));
+        }
+
+        // O ticket vale só para quem iniciou: impede vincular a loja de outra pessoa via link de retorno repassado.
+        if (!string.IsNullOrWhiteSpace(pending.OwnerUserId)
+            && !string.Equals(pending.OwnerUserId, httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), StringComparison.Ordinal))
+        {
+            logger.LogWarning("Callback OAuth com ticket de outro usuário recusado. Plataforma={Platform}", pending.PlatformType);
+            return Results.Redirect("/minhas-lojas?link=failed&message=" + Uri.EscapeDataString("Esta autorização foi iniciada por outra conta. Clique em Conectar novamente."));
         }
 
         if (!string.IsNullOrWhiteSpace(query["error"].ToString()))

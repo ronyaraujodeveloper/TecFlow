@@ -1,9 +1,13 @@
-﻿using Microsoft.Extensions.Logging;
+﻿using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
 
 namespace Ofertio.Infrastructure.Services.Integrations.Common;
 
-/// <summary>Registra método, URL, status e duração das chamadas HTTP externas (sem corpo/senhas).</summary>
-public sealed class ExternalApiLoggingHandler : DelegatingHandler
+/// <summary>
+/// Registra método, URL, status e duração das chamadas HTTP externas (sem corpo/senhas).
+/// Parâmetros sensíveis da query (access_token, sign, app_secret...) saem mascarados.
+/// </summary>
+public sealed partial class ExternalApiLoggingHandler : DelegatingHandler
 {
     private readonly ILogger<ExternalApiLoggingHandler> _logger;
     private readonly string _platformName;
@@ -19,12 +23,13 @@ public sealed class ExternalApiLoggingHandler : DelegatingHandler
         CancellationToken cancellationToken)
     {
         var started = DateTime.UtcNow;
+        var url = MaskUrl(request.RequestUri);
 
         _logger.LogInformation(
             "[{Platform}] HTTP {Method} {Url}",
             _platformName,
             request.Method,
-            request.RequestUri);
+            url);
 
         var response = await base.SendAsync(request, cancellationToken);
 
@@ -38,7 +43,7 @@ public sealed class ExternalApiLoggingHandler : DelegatingHandler
                 (int)response.StatusCode,
                 elapsedMs,
                 request.Method,
-                request.RequestUri);
+                url);
         }
         else
         {
@@ -48,9 +53,26 @@ public sealed class ExternalApiLoggingHandler : DelegatingHandler
                 (int)response.StatusCode,
                 elapsedMs,
                 request.Method,
-                request.RequestUri);
+                url);
         }
 
         return response;
     }
+
+    /// <summary>Troca o valor dos parâmetros sensíveis por <c>***</c>, mantendo o resto da URL legível.</summary>
+    public static string MaskUrl(Uri? uri)
+    {
+        if (uri is null)
+        {
+            return string.Empty;
+        }
+
+        var text = uri.IsAbsoluteUri ? uri.AbsoluteUri : uri.OriginalString;
+        return SensitiveQueryParameter().Replace(text, match => $"{match.Groups["key"].Value}=***");
+    }
+
+    [GeneratedRegex(
+        @"(?<=[?&])(?<key>access_token|refresh_token|sign|app_secret|client_secret|code|auth_code|partner_key)=[^&#]*",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex SensitiveQueryParameter();
 }

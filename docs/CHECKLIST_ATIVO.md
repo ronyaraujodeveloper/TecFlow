@@ -32,6 +32,7 @@ Fases 1 a 9 concluídas no [histórico](./HISTORICO_FASES_CONCLUIDAS.md). O plan
 
 - [ ] **Revisão jurídica:** pedir a um advogado a revisão dos Termos de Uso, da Política de Privacidade e da Política de Segurança.
 - [ ] **Backup de produção:** criar a rotina de cópia do banco e das chaves de criptografia prometida na Política de Segurança (item 9) e testar uma restauração.
+- [ ] **Rodapé único:** conferir no navegador o `SiteFooter` na home, nas telas internas, nas páginas legais e no /master (desktop e celular).
 
 ## 🔎 Buscar Ofertas: validação no navegador
 

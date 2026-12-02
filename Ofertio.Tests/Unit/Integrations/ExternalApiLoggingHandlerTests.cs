@@ -1,4 +1,4 @@
-using Ofertio.Infrastructure.Services.Integrations.Common;
+﻿using Ofertio.Infrastructure.Services.Integrations.Common;
 
 namespace Ofertio.Tests.Unit.Integrations;
 

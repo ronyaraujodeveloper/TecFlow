@@ -1,4 +1,4 @@
-namespace Ofertio.Business.Integrations.Shopee;
+﻿namespace Ofertio.Business.Integrations.Shopee;
 
 /// <summary>Códigos do Push Mechanism da Shopee Open Platform v2 tratados pelo Ofertio.</summary>
 public static class ShopeePushCodes

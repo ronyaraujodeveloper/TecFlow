@@ -1,4 +1,4 @@
-using System.Threading.Channels;
+﻿using System.Threading.Channels;
 
 namespace Ofertio.Infrastructure.Services.Integrations.Orders;
 

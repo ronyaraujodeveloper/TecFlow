@@ -29,6 +29,15 @@ public class IntegracaoLojaDto
     [JsonConverter(typeof(FlexibleJsonStringConverter))]
     public string? TrackingId { get; set; }
 
+    /// <summary>Shopee: AppId da Open API de afiliados do próprio cliente (painel affiliate.shopee.com.br → Open API).</summary>
+    [JsonPropertyName("affiliateAppId")]
+    [JsonConverter(typeof(FlexibleJsonStringConverter))]
+    public string? AffiliateAppId { get; set; }
+
+    /// <summary>Shopee: Secret da Open API de afiliados. Só entrada; gravado criptografado e nunca devolvido.</summary>
+    [JsonPropertyName("affiliateSecret")]
+    public string? AffiliateSecret { get; set; }
+
     /// <summary>Redirect URI usada na autorização OAuth (obrigatória na troca do code do Mercado Livre).</summary>
     [JsonPropertyName("redirectUri")]
     public string? RedirectUri { get; set; }

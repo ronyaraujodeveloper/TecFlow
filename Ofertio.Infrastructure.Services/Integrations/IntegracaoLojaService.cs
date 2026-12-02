@@ -388,6 +388,12 @@ public class IntegracaoLojaService : IIntegracaoLojaService
                 account.TrackingId = trackingId;
             }
 
+            var credentialError = ApplyShopeeAffiliateCredentials(dto, account);
+            if (credentialError is not null)
+            {
+                return Fail(credentialError);
+            }
+
             account.Touch();
             await _marketplaceAccountService.PrepareForPersistAsync(account, user, cancellationToken);
 
@@ -665,6 +671,41 @@ public class IntegracaoLojaService : IIntegracaoLojaService
         dto.ShopId = shop;
     }
 
+    /// <summary>
+    /// Shopee: grava AppId/Secret da Open API de afiliados do cliente em AppKey/AppSecret (criptografados).
+    /// Campos vazios mantêm o que já existe (edição sem redigitar o Secret); só um dos dois é erro.
+    /// </summary>
+    public static string? ApplyShopeeAffiliateCredentials(IntegracaoLojaDto dto, MarketplaceAccount account)
+    {
+        if (dto.PlatformType != MarketplaceType.Shopee)
+        {
+            return null;
+        }
+
+        var appId = dto.AffiliateAppId?.Trim();
+        var secret = dto.AffiliateSecret?.Trim();
+        if (string.IsNullOrEmpty(appId) && string.IsNullOrEmpty(secret))
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrEmpty(appId) && !appId.All(char.IsAsciiDigit))
+        {
+            return "O AppId da Open API da Shopee tem só números (veja em affiliate.shopee.com.br → Open API).";
+        }
+
+        var finalAppId = string.IsNullOrEmpty(appId) ? account.AppKey : appId;
+        var finalSecret = string.IsNullOrEmpty(secret) ? account.AppSecret : secret;
+        if (string.IsNullOrWhiteSpace(finalAppId) || string.IsNullOrWhiteSpace(finalSecret))
+        {
+            return "Informe o AppId e o Secret da Open API de afiliados da Shopee juntos.";
+        }
+
+        account.AppKey = finalAppId;
+        account.AppSecret = finalSecret;
+        return null;
+    }
+
     private async Task<IntegracaoLojaResponseDto> LinkUniversalAccountAsync(
         UserAccount user,
         IntegracaoLojaDto dto,
@@ -748,6 +789,12 @@ public class IntegracaoLojaService : IIntegracaoLojaService
             ? marketplaceAccount.AffiliateTrackingId
             : affiliateTrackingId;
         marketplaceAccount.TrackingId = marketplaceAccount.AffiliateTrackingId;
+        var credentialError = ApplyShopeeAffiliateCredentials(dto, marketplaceAccount);
+        if (credentialError is not null)
+        {
+            return Fail(credentialError);
+        }
+
         if (oauth is not null)
         {
             marketplaceAccount.AccessToken = oauth.AccessToken;

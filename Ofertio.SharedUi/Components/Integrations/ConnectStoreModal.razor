@@ -129,7 +129,7 @@
                                disabled="@_linking" />
                     </div>
 
-                    <div class="marketplace-connect-section marketplace-connect-section--last">
+                    <div class="marketplace-connect-section @(_platform == MarketplaceType.Shopee ? string.Empty : "marketplace-connect-section--last")">
                         <div class="d-flex align-items-center justify-content-between gap-2">
                             <label class="form-label fw-semibold mb-0" for="tracking-id">@TrackingIdLabel</label>
                             <button type="button"
@@ -187,6 +187,47 @@
                             }
                         }
                     </div>
+
+                    @if (_platform == MarketplaceType.Shopee)
+                    {
+                        <div class="marketplace-connect-section marketplace-connect-section--last">
+                            <label class="form-label fw-semibold mb-0" for="shopee-affiliate-app-id">Open API de afiliados (link oficial com comissão)</label>
+                            <p class="small text-muted mb-2">
+                                No painel <a href="https://affiliate.shopee.com.br/" target="_blank" rel="noopener noreferrer">affiliate.shopee.com.br → Open API</a>,
+                                copie o AppId e o Secret. Sem eles, o link sai direto, sem garantia de comissão.
+                                @if (_hasAffiliateApiCredentials)
+                                {
+                                    <span class="text-success d-block mt-1"><i class="bi bi-check-circle" aria-hidden="true"></i> Credenciais cadastradas. Deixe o Secret vazio para manter o atual.</span>
+                                }
+                            </p>
+                            <div class="row g-2">
+                                <div class="col-12 col-md-5">
+                                    <input id="shopee-affiliate-app-id"
+                                           type="text"
+                                           class="form-control"
+                                           inputmode="numeric"
+                                           maxlength="32"
+                                           autocomplete="off"
+                                           placeholder="AppId"
+                                           @bind="_affiliateAppId"
+                                           @bind:event="oninput"
+                                           disabled="@_linking" />
+                                </div>
+                                <div class="col-12 col-md-7">
+                                    <input id="shopee-affiliate-secret"
+                                           type="password"
+                                           class="form-control"
+                                           maxlength="128"
+                                           autocomplete="new-password"
+                                           placeholder="@(_hasAffiliateApiCredentials ? "Secret (mantido)" : "Secret")"
+                                           aria-label="Secret da Open API de afiliados"
+                                           @bind="_affiliateSecret"
+                                           @bind:event="oninput"
+                                           disabled="@_linking" />
+                                </div>
+                            </div>
+                        </div>
+                    }
 
                     @if (!IsEditMode && !_platform.IsUniversalAffiliatePlatform())
                     {
@@ -302,6 +343,9 @@
         : "numeric";
     private string _friendlyName = string.Empty;
     private string _trackingId = string.Empty;
+    private string _affiliateAppId = string.Empty;
+    private string _affiliateSecret = string.Empty;
+    private bool _hasAffiliateApiCredentials;
     private string _authorizationCode = string.Empty;
     private string _shopId = string.Empty;
     private string? _formError;
@@ -356,6 +400,8 @@
         ResetForm();
         _platform = store.PlatformType;
         _friendlyName = string.IsNullOrWhiteSpace(store.FriendlyName) ? store.ShopName : store.FriendlyName;
+        _hasAffiliateApiCredentials = store.HasAffiliateApiCredentials;
+        _affiliateAppId = store.HasAffiliateApiCredentials ? store.AppKey : string.Empty;
         var trackingId = string.IsNullOrWhiteSpace(store.AffiliateTrackingId) ? store.TrackingId : store.AffiliateTrackingId;
         if (AffiliateTrackingIdSanitizer.LooksLikeUrl(trackingId))
         {
@@ -648,7 +694,9 @@
                 {
                     PlatformType = _platform,
                     FriendlyName = _friendlyName,
-                    TrackingId = string.IsNullOrWhiteSpace(_trackingId) ? null : _trackingId
+                    TrackingId = string.IsNullOrWhiteSpace(_trackingId) ? null : _trackingId,
+                    AffiliateAppId = ShopeeAffiliateAppIdOrNull(),
+                    AffiliateSecret = ShopeeAffiliateSecretOrNull()
                 });
 
                 if (linkedResponse.Status)
@@ -733,7 +781,9 @@
             PlatformType = store.PlatformType,
             ShopId = store.ShopId,
             FriendlyName = friendlyName,
-            TrackingId = string.IsNullOrWhiteSpace(trackingId) ? null : trackingId
+            TrackingId = string.IsNullOrWhiteSpace(trackingId) ? null : trackingId,
+            AffiliateAppId = ShopeeAffiliateAppIdOrNull(),
+            AffiliateSecret = ShopeeAffiliateSecretOrNull()
         });
 
         if (response.Status)
@@ -766,11 +816,20 @@
         return boundValue ?? string.Empty;
     }
 
+    private string? ShopeeAffiliateAppIdOrNull() =>
+        _platform == MarketplaceType.Shopee && !string.IsNullOrWhiteSpace(_affiliateAppId) ? _affiliateAppId.Trim() : null;
+
+    private string? ShopeeAffiliateSecretOrNull() =>
+        _platform == MarketplaceType.Shopee && !string.IsNullOrWhiteSpace(_affiliateSecret) ? _affiliateSecret.Trim() : null;
+
     private void ResetForm()
     {
         _platform = MarketplaceType.Shopee;
         _friendlyName = string.Empty;
         _trackingId = string.Empty;
+        _affiliateAppId = string.Empty;
+        _affiliateSecret = string.Empty;
+        _hasAffiliateApiCredentials = false;
         _authorizationCode = string.Empty;
         _shopId = string.Empty;
         _formError = null;

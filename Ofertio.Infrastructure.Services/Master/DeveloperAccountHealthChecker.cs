@@ -110,12 +110,8 @@ public sealed class DeveloperAccountHealthChecker : IDeveloperAccountHealthCheck
     }
 
     /// <summary>Formato oficial da Shopee Affiliate Open API: Signature = SHA256(AppId + Timestamp + Payload + Secret).</summary>
-    public static string BuildShopeeAuthorization(string appId, string secret, long timestamp, string payload)
-    {
-        var raw = appId + timestamp.ToString(CultureInfo.InvariantCulture) + payload + secret;
-        var signature = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant();
-        return $"SHA256 Credential={appId}, Timestamp={timestamp}, Signature={signature}";
-    }
+    public static string BuildShopeeAuthorization(string appId, string secret, long timestamp, string payload) =>
+        Ofertio.Business.Integrations.Shopee.ShopeeAffiliateGraphQl.BuildAuthorization(appId, secret, timestamp, payload);
 
     /// <summary>
     /// Troca de um <c>auth_code</c> fictício: o TikTok Shop recusa o code, mas só depois de validar app_key/app_secret.

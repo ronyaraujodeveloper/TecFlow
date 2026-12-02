@@ -16,14 +16,22 @@ public sealed class ShopeeLinkStrategy : IPlatformLinkStrategy
     private readonly IUrlExpansionService _urlExpansionService;
     private readonly IIntegracaoLojaScopeResolver _storeResolver;
     private readonly IAffiliateLinkGenerationContext _generationContext;
+    private readonly IShopeeAffiliateLinkClient _affiliateLinkClient;
     private readonly ShopeeIntegrationOptions _options;
     private readonly IHostEnvironment _hostEnvironment;
     private readonly ILogger<ShopeeLinkStrategy> _logger;
+
+    public const string MissingCredentialsWarning =
+        "Link gerado sem a API oficial da Shopee: cadastre o AppId e o Secret da sua Open API de afiliados na conta Shopee para garantir a comissão.";
+
+    public const string ApiFailureWarning =
+        "A API oficial da Shopee não gerou o link curto agora; foi usado um link direto, sem garantia de comissão.";
 
     public ShopeeLinkStrategy(
         IUrlExpansionService urlExpansionService,
         IIntegracaoLojaScopeResolver storeResolver,
         IAffiliateLinkGenerationContext generationContext,
+        IShopeeAffiliateLinkClient affiliateLinkClient,
         IOptions<ShopeeIntegrationOptions> options,
         IHostEnvironment hostEnvironment,
         ILogger<ShopeeLinkStrategy> logger)
@@ -31,6 +39,7 @@ public sealed class ShopeeLinkStrategy : IPlatformLinkStrategy
         _urlExpansionService = urlExpansionService;
         _storeResolver = storeResolver;
         _generationContext = generationContext;
+        _affiliateLinkClient = affiliateLinkClient;
         _options = options.Value;
         _hostEnvironment = hostEnvironment;
         _logger = logger;
@@ -70,11 +79,12 @@ public sealed class ShopeeLinkStrategy : IPlatformLinkStrategy
                 desktopIds.ShopId,
                 desktopIds.ItemId);
 
-            return ConvertCleanProductUrl(
+            return await ConvertCleanProductUrlAsync(
                 store,
                 desktopIds,
                 originalUrl.Trim(),
-                usedHomologIds: false);
+                usedHomologIds: false,
+                cancellationToken);
         }
 
         var workingUrl = ShopeeProductUrlParser.Sanitize(originalUrl);
@@ -149,11 +159,12 @@ public sealed class ShopeeLinkStrategy : IPlatformLinkStrategy
                 workingUrl);
         }
 
-        return ConvertCleanProductUrl(
+        return await ConvertCleanProductUrlAsync(
             store,
             productIds,
             originalUrl.Trim(),
-            usedHomologIds);
+            usedHomologIds,
+            cancellationToken);
     }
 
     public static bool TryExtractDesktopProductIds(string? url, out ShopeeProductUrlIds ids)
@@ -174,25 +185,47 @@ public sealed class ShopeeLinkStrategy : IPlatformLinkStrategy
         return !string.IsNullOrWhiteSpace(ids.ShopId) && !string.IsNullOrWhiteSpace(ids.ItemId);
     }
 
-    private string ConvertCleanProductUrl(
+    private async Task<string> ConvertCleanProductUrlAsync(
         IntegracaoLoja store,
         ShopeeProductUrlIds productIds,
         string originalUrl,
-        bool usedHomologIds)
+        bool usedHomologIds,
+        CancellationToken cancellationToken)
     {
-        var subId = ShopeeCommissionUrlBuilder.ResolveUniversalSubId(store);
-        var affiliateUrl = usedHomologIds
-            ? ShopeeCommissionUrlBuilder.BuildHomologConvertedLink(
-                ShopeeProductUrlParser.TryExtractShortHash(originalUrl))
-            : ShopeeCommissionUrlBuilder.BuildUniversalDeeplink(productIds, subId);
+        if (usedHomologIds)
+        {
+            var homologUrl = ShopeeCommissionUrlBuilder.BuildHomologConvertedLink(
+                ShopeeProductUrlParser.TryExtractShortHash(originalUrl));
+            AssignOfficialShortUrl(homologUrl, originalUrl);
+            return homologUrl;
+        }
 
-        _logger.LogInformation(
-            "Shopee Universal Link gerado sem Open API. ShopId={ShopId} ItemId={ItemId} SubId={SubId} StoreId={StoreId} OriginalUrl={OriginalUrl}",
+        var official = await _affiliateLinkClient.GenerateShortLinkAsync(
+            store,
+            ShopeeCommissionUrlBuilder.ToUniversalWebUrl(productIds),
+            ["ofertio", store.FriendlyName, _generationContext.CustomNickname],
+            cancellationToken);
+
+        if (official.Success)
+        {
+            _logger.LogInformation(
+                "Shopee link curto oficial gerado. ShopId={ShopId} ItemId={ItemId} StoreId={StoreId}",
+                productIds.ShopId,
+                productIds.ItemId,
+                store.Id);
+            _generationContext.OfficialShortenedShopeeUrl = official.ShortLink!.Trim();
+            return official.ShortLink.Trim();
+        }
+
+        var subId = ShopeeCommissionUrlBuilder.ResolveUniversalSubId(store);
+        var affiliateUrl = ShopeeCommissionUrlBuilder.BuildUniversalDeeplink(productIds, subId);
+        _generationContext.GenerationWarning = official.CredentialsMissing ? MissingCredentialsWarning : ApiFailureWarning;
+        _logger.LogWarning(
+            "Shopee sem link curto oficial ({Motivo}); usando Universal Link sem garantia de comissão. ShopId={ShopId} ItemId={ItemId} StoreId={StoreId}",
+            official.FailureReason,
             productIds.ShopId,
             productIds.ItemId,
-            subId,
-            store.Id,
-            originalUrl);
+            store.Id);
 
         AssignOfficialShortUrl(affiliateUrl, originalUrl);
         return affiliateUrl;

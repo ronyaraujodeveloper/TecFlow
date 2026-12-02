@@ -140,6 +140,7 @@ public class AffiliateLinkGenerationServiceTests
                 new NoOpUrlExpansionService(),
                 new NoOpStoreResolver(),
                 new AffiliateLinkGenerationContext(),
+                Moq.Mock.Of<IShopeeAffiliateLinkClient>(),
                 Microsoft.Extensions.Options.Options.Create(new Ofertio.Business.Integrations.Shopee.ShopeeIntegrationOptions()),
                 CreateHostEnvironment(),
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<ShopeeLinkStrategy>.Instance)

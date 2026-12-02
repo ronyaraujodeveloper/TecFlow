@@ -85,6 +85,7 @@ public sealed class AffiliateLinkGenerationService : IAffiliateLinkGenerationSer
                 workingUrl,
                 strategy.PlatformType,
                 cancellationToken);
+            _generationContext.LinkGroupId = linkGroupId;
 
             var variants = new List<AffiliateLinkAccountVariantDto>();
             GerarLinkAfiliadoResponseDto? lastSuccess = null;

@@ -679,6 +679,19 @@ public class ShopeeLinkConversionTests
     }
 
     [Fact]
+    public async Task ShopeeLinkStrategy_ShouldSendLinkGroupInSubIdsForSaleAttribution()
+    {
+        var group = Guid.NewGuid();
+        var context = new AffiliateLinkGenerationContext { UserId = 10, LinkGroupId = group };
+        var client = new StubShopeeClient(ShopeeShortLinkResult.Ok("https://s.shopee.com.br/X"));
+        var strategy = CreateShopeeStrategy(new PassthroughUrlExpansionService(), context: context, affiliateClient: client);
+
+        await strategy.GenerateDeepLinkAsync(ProductUrl, Guid.NewGuid(), AffiliateId);
+
+        Assert.Contains(ShopeeLinkAttribution.BuildGroupSubId(group), client.LastSubIds);
+    }
+
+    [Fact]
     public async Task ShopeeLinkStrategy_WithoutAppCredentials_ShouldFallbackWithWarning()
     {
         var context = new AffiliateLinkGenerationContext { UserId = 10 };

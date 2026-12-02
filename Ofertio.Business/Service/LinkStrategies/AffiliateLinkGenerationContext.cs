@@ -18,4 +18,6 @@ public sealed class AffiliateLinkGenerationContext : IAffiliateLinkGenerationCon
     public string? OfficialShortenedShopeeUrl { get; set; }
 
     public string? GenerationWarning { get; set; }
+
+    public Guid LinkGroupId { get; set; }
 }

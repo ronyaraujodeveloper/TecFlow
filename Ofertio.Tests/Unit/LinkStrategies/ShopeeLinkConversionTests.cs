@@ -62,6 +62,23 @@ public class ShopeeLinkConversionTests
     }
 
     [Fact]
+    public async Task ShopeeIntegrationClient_WithoutCredentialsInProduction_ShouldFailInsteadOfFakeSuccess()
+    {
+        var handler = new StubHttpMessageHandler(_ =>
+            throw new InvalidOperationException("HTTP não deve ser chamado sem credenciais."));
+        var http = new HttpClient(handler) { BaseAddress = new Uri("https://partner.shopeemobile.com/api/v2/") };
+        var client = new ShopeeIntegrationClient(
+            http,
+            EmptyShopeeOptions(),
+            NullLogger<ShopeeIntegrationClient>.Instance,
+            CreateHostEnvironment("Production"));
+
+        using var response = await client.GetAsync("product/get_item_list");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+    }
+
+    [Fact]
     public void ShopeeIntegrationClient_SandboxUrl_ShouldContainTrackingAndSubId()
     {
         var client = CreateIntegrationClient(

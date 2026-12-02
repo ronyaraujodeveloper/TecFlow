@@ -112,9 +112,20 @@ public class MarketplaceOrderService : IMarketplaceOrderService
 
             foreach (var candidate in candidates)
             {
-                if (await _orderRepository.ExistsAsync(candidate.ExternalOrderId, shopId, type))
+                var existing = await _orderRepository.GetByExternalIdAsync(candidate.ExternalOrderId, shopId, type);
+                if (existing is not null)
                 {
-                    skipped++;
+                    // Polling também cobre o push perdido de mudança de status (ex.: UNPAID → READY_TO_SHIP).
+                    var update = await ApplyStatusChangeAsync(existing, candidate.Status, cancellationToken);
+                    if (update.LinesProcessed > 0)
+                    {
+                        processed++;
+                    }
+                    else
+                    {
+                        skipped++;
+                    }
+
                     continue;
                 }
 
@@ -150,29 +161,113 @@ public class MarketplaceOrderService : IMarketplaceOrderService
         string rawJson,
         CancellationToken cancellationToken)
     {
-        var push = JsonSerializer.Deserialize<ShopeePushNotificationPayload>(rawJson, JsonOptions);
-        if (push?.Data is null)
+        ShopeePushNotificationPayload? push;
+        try
         {
-            return Fail("Payload Shopee inválido.");
+            push = JsonSerializer.Deserialize<ShopeePushNotificationPayload>(rawJson, JsonOptions);
+        }
+        catch (JsonException)
+        {
+            push = null;
         }
 
-        var orderSn = push.Data.ResolveOrderSn();
+        // Push inválido ou de código que não tratamos: confirma (2xx) para a Shopee não reenviar nem desligar o push.
+        if (push is null)
+        {
+            return Ignored("Payload Shopee ilegível; ignorado.");
+        }
+
+        var shopId = push.ShopId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        switch (push.Code)
+        {
+            case ShopeePushCodes.OrderStatus:
+                break;
+            case ShopeePushCodes.ShopAuthorizationCanceled:
+            case ShopeePushCodes.OpenApiAuthorizationExpiry:
+                await _authService.DeactivateShopAsync(
+                    shopId,
+                    MarketplaceType.Shopee,
+                    push.Code == ShopeePushCodes.ShopAuthorizationCanceled
+                        ? "Vendedor cancelou a autorização na Shopee."
+                        : "Autorização da Open Platform expirou.",
+                    cancellationToken);
+                return Ignored($"Loja Shopee {shopId} desativada (push {push.Code}).");
+            default:
+                return Ignored($"Push Shopee code {push.Code} sem tratamento; confirmado.");
+        }
+
+        var orderSn = push.Data?.ResolveOrderSn();
         if (string.IsNullOrWhiteSpace(orderSn))
         {
-            return Fail("order_sn ausente no webhook Shopee.");
+            return Ignored("Push de pedido Shopee sem order_sn; ignorado.");
         }
 
-        var shopId = push.ShopId.ToString();
-        var status = push.Data.Status ?? string.Empty;
-
-        if (await _orderRepository.ExistsAsync(orderSn, shopId, MarketplaceType.Shopee))
+        var status = push.Data!.Status ?? string.Empty;
+        var existing = await _orderRepository.GetByExternalIdAsync(orderSn, shopId, MarketplaceType.Shopee);
+        if (existing is not null)
         {
-            return Idempotent(orderSn, "Pedido Shopee já processado (idempotência).");
+            return await ApplyStatusChangeAsync(existing, status, cancellationToken);
         }
 
         var lines = await FetchShopeeOrderLinesAsync(shopId, orderSn, cancellationToken);
         return await PersistOrderAsync(shopId, MarketplaceType.Shopee, orderSn, status, lines, cancellationToken);
     }
+
+    /// <summary>
+    /// Pedido já conhecido: a Shopee manda um push por mudança de status (UNPAID → READY_TO_SHIP → ...).
+    /// Baixa o estoque na primeira vez que chega um status elegível; depois só atualiza o status.
+    /// </summary>
+    private async Task<MarketplaceOrderResult> ApplyStatusChangeAsync(
+        MarketplaceOrder existing,
+        string status,
+        CancellationToken cancellationToken)
+    {
+        var statusChanged = !string.IsNullOrWhiteSpace(status)
+                            && !string.Equals(existing.Status, status, StringComparison.OrdinalIgnoreCase);
+
+        if (existing.StockDeducted || !ShouldDeductStock(existing.MarketplaceType, status))
+        {
+            if (statusChanged)
+            {
+                if (existing.StockDeducted && IsCancellation(status))
+                {
+                    _logger.LogWarning(
+                        "Pedido {OrderId} cancelado depois da baixa de estoque; revise o estoque manualmente.",
+                        existing.ExternalOrderId);
+                }
+
+                existing.Status = status;
+                await _orderRepository.UpdateAsync(existing);
+            }
+
+            return Idempotent(existing.ExternalOrderId, statusChanged
+                ? $"Status do pedido atualizado para {status}."
+                : "Pedido já processado neste status (idempotência).");
+        }
+
+        var lines = existing.Lines
+            .Select(line => new MarketplaceOrderLineData(line.SkuCode, line.ExternalProductId ?? line.SkuCode, line.Quantity))
+            .ToList();
+        var linesProcessed = await DeductLinesAsync(existing.ShopId, existing.MarketplaceType, lines, cancellationToken);
+        existing.Status = status;
+        existing.StockDeducted = linesProcessed > 0;
+        await _orderRepository.UpdateAsync(existing);
+
+        return new MarketplaceOrderResult
+        {
+            Status = true,
+            Descricao = linesProcessed > 0
+                ? $"Pedido passou para {status}: baixa de estoque em {linesProcessed} linha(s)."
+                : $"Pedido passou para {status}, sem SKU vinculado para baixa.",
+            ExternalOrderId = existing.ExternalOrderId,
+            LinesProcessed = linesProcessed
+        };
+    }
+
+    private static bool IsCancellation(string status) =>
+        status.Equals("CANCELLED", StringComparison.OrdinalIgnoreCase)
+        || status.Equals("IN_CANCEL", StringComparison.OrdinalIgnoreCase)
+        || status.Equals("TO_RETURN", StringComparison.OrdinalIgnoreCase);
 
     private async Task<MarketplaceOrderResult> ProcessTikTokWebhookAsync(
         string rawJson,
@@ -215,32 +310,10 @@ public class MarketplaceOrderService : IMarketplaceOrderService
         IReadOnlyList<MarketplaceOrderLineData> lines,
         CancellationToken cancellationToken)
     {
-        var shouldDeduct = ShouldDeductStock(type, status);
-        var deducted = false;
-        var linesProcessed = 0;
-
-        if (shouldDeduct)
-        {
-            foreach (var line in lines)
-            {
-                if (line.Quantity <= 0 || string.IsNullOrWhiteSpace(line.SkuCode))
-                {
-                    continue;
-                }
-
-                var newStock = await _stockService.DeductLocalStockAsync(
-                    shopId, line.SkuCode, line.Quantity, type, cancellationToken);
-
-                if (newStock.HasValue)
-                {
-                    linesProcessed++;
-                    await _stockService.UpdatePlatformStockAsync(
-                        shopId, line.SkuCode, newStock.Value, type, cancellationToken);
-                }
-            }
-
-            deducted = linesProcessed > 0;
-        }
+        var linesProcessed = ShouldDeductStock(type, status)
+            ? await DeductLinesAsync(shopId, type, lines, cancellationToken)
+            : 0;
+        var deducted = linesProcessed > 0;
 
         var order = new MarketplaceOrder
         {
@@ -277,6 +350,34 @@ public class MarketplaceOrderService : IMarketplaceOrderService
             ExternalOrderId = externalOrderId,
             LinesProcessed = linesProcessed
         };
+    }
+
+    private async Task<int> DeductLinesAsync(
+        string shopId,
+        MarketplaceType type,
+        IReadOnlyList<MarketplaceOrderLineData> lines,
+        CancellationToken cancellationToken)
+    {
+        var linesProcessed = 0;
+        foreach (var line in lines)
+        {
+            if (line.Quantity <= 0 || string.IsNullOrWhiteSpace(line.SkuCode))
+            {
+                continue;
+            }
+
+            var newStock = await _stockService.DeductLocalStockAsync(
+                shopId, line.SkuCode, line.Quantity, type, cancellationToken);
+
+            if (newStock.HasValue)
+            {
+                linesProcessed++;
+                await _stockService.UpdatePlatformStockAsync(
+                    shopId, line.SkuCode, newStock.Value, type, cancellationToken);
+            }
+        }
+
+        return linesProcessed;
     }
 
     private static bool ShouldDeductStock(MarketplaceType type, string status) =>
@@ -532,6 +633,10 @@ public class MarketplaceOrderService : IMarketplaceOrderService
 
     private static MarketplaceOrderResult Fail(string message) =>
         new() { Status = false, Descricao = message };
+
+    /// <summary>Recebido e confirmado sem ação (o webhook responde 2xx para não haver reenvio).</summary>
+    private static MarketplaceOrderResult Ignored(string message) =>
+        new() { Status = true, Descricao = message, AlreadyProcessed = true };
 
     private static MarketplaceOrderResult Idempotent(string orderId, string message) =>
         new()

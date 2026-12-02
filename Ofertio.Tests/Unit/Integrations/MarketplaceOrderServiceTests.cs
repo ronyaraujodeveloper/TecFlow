@@ -36,51 +36,109 @@ public class MarketplaceOrderServiceTests
             NullLogger<MarketplaceOrderService>.Instance);
 
     [Fact]
-    public async Task ProcessWebhookOrderAsync_ShouldReturnFailure_WhenShopeePayloadIsCorrupted()
+    public async Task ProcessWebhookOrderAsync_ShouldAcknowledge_WhenShopeePayloadIsCorrupted()
     {
-        // Arrange
         var service = CreateService();
 
-        // Act
         var result = await service.ProcessWebhookOrderAsync("{invalid", MarketplaceType.Shopee);
 
-        // Assert
-        Assert.False(result.Status);
+        // Confirmado (2xx) para a Shopee não reenviar nem desligar o push.
+        Assert.True(result.Status);
+        Assert.True(result.AlreadyProcessed);
     }
 
     [Fact]
-    public async Task ProcessWebhookOrderAsync_ShouldReturnFailure_WhenShopeePayloadMissingOrderSn()
+    public async Task ProcessWebhookOrderAsync_ShouldAcknowledge_WhenShopeePayloadMissingOrderSn()
     {
-        // Arrange
         var service = CreateService();
         const string json = """{"code":3,"shop_id":10,"data":{"status":"READY_TO_SHIP"}}""";
 
-        // Act
         var result = await service.ProcessWebhookOrderAsync(json, MarketplaceType.Shopee);
 
-        // Assert
-        Assert.False(result.Status);
+        Assert.True(result.Status);
         Assert.Contains("order_sn", result.Descricao, StringComparison.OrdinalIgnoreCase);
+        _shopeeClient.Verify(c => c.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task ProcessWebhookOrderAsync_ShouldReturnIdempotent_WhenOrderAlreadyExists()
+    public async Task ProcessWebhookOrderAsync_ShouldReturnIdempotent_WhenOrderAlreadyDeducted()
     {
-        // Arrange
         var service = CreateService();
         const string json = """{"code":3,"shop_id":10,"data":{"ordersn":"ORD-EXIST","status":"READY_TO_SHIP"}}""";
 
         _orderRepository
-            .Setup(r => r.ExistsAsync("ORD-EXIST", "10", MarketplaceType.Shopee))
-            .ReturnsAsync(true);
+            .Setup(r => r.GetByExternalIdAsync("ORD-EXIST", "10", MarketplaceType.Shopee))
+            .ReturnsAsync(new MarketplaceOrder
+            {
+                ExternalOrderId = "ORD-EXIST",
+                ShopId = "10",
+                MarketplaceType = MarketplaceType.Shopee,
+                Status = "READY_TO_SHIP",
+                StockDeducted = true
+            });
 
-        // Act
         var result = await service.ProcessWebhookOrderAsync(json, MarketplaceType.Shopee);
 
-        // Assert
         Assert.True(result.Status);
         Assert.True(result.AlreadyProcessed);
         _shopeeClient.Verify(c => c.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _orderRepository.Verify(r => r.UpdateAsync(It.IsAny<MarketplaceOrder>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ProcessWebhookOrderAsync_ShouldDeduct_WhenKnownUnpaidOrderBecomesReadyToShip()
+    {
+        var service = CreateService();
+        const string json = """{"code":3,"shop_id":10,"data":{"ordersn":"ORD-1","status":"READY_TO_SHIP"}}""";
+        var existing = new MarketplaceOrder
+        {
+            ExternalOrderId = "ORD-1",
+            ShopId = "10",
+            MarketplaceType = MarketplaceType.Shopee,
+            Status = "UNPAID",
+            StockDeducted = false,
+            Lines = [new MarketplaceOrderLine { SkuCode = "SKU-1", ExternalProductId = "1", Quantity = 3 }]
+        };
+        _orderRepository
+            .Setup(r => r.GetByExternalIdAsync("ORD-1", "10", MarketplaceType.Shopee))
+            .ReturnsAsync(existing);
+        _stockService
+            .Setup(s => s.DeductLocalStockAsync("10", "SKU-1", 3, MarketplaceType.Shopee, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(5);
+
+        var result = await service.ProcessWebhookOrderAsync(json, MarketplaceType.Shopee);
+
+        Assert.True(result.Status);
+        Assert.Equal(1, result.LinesProcessed);
+        Assert.True(existing.StockDeducted);
+        Assert.Equal("READY_TO_SHIP", existing.Status);
+        _stockService.Verify(s => s.UpdatePlatformStockAsync("10", "SKU-1", 5, MarketplaceType.Shopee, It.IsAny<CancellationToken>()), Times.Once);
+        _orderRepository.Verify(r => r.UpdateAsync(existing), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(12)]
+    public async Task ProcessWebhookOrderAsync_ShouldDeactivateShop_OnAuthorizationPush(int code)
+    {
+        var service = CreateService();
+        var json = "{\"code\":" + code + ",\"shop_id\":10,\"data\":{}}";
+
+        var result = await service.ProcessWebhookOrderAsync(json, MarketplaceType.Shopee);
+
+        Assert.True(result.Status);
+        _authService.Verify(a => a.DeactivateShopAsync("10", MarketplaceType.Shopee, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ProcessWebhookOrderAsync_ShouldAcknowledgeUnknownPushCode()
+    {
+        var service = CreateService();
+
+        var result = await service.ProcessWebhookOrderAsync("""{"code":4,"shop_id":10,"data":{"ordersn":"X"}}""", MarketplaceType.Shopee);
+
+        Assert.True(result.Status);
+        _orderRepository.Verify(r => r.GetByExternalIdAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<MarketplaceType>()), Times.Never);
     }
 
     [Fact]

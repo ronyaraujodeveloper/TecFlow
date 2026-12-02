@@ -301,6 +301,82 @@ public class MarketplaceAuthServiceTests
     }
 
     [Fact]
+    public async Task GetValidTokenAsync_Shopee_ShouldRefreshWithPublicSignatureAndBodyOnly()
+    {
+        const string shopId = "123456";
+        var service = CreateService();
+        _tokenRepository
+            .Setup(r => r.GetByShopAndMarketplaceAsync(shopId, MarketplaceType.Shopee))
+            .ReturnsAsync(new MarketplaceToken
+            {
+                ShopId = shopId,
+                MarketplaceType = MarketplaceType.Shopee,
+                AccessToken = "old-token",
+                RefreshToken = "old-refresh",
+                ExpiresAt = DateTime.UtcNow.AddMinutes(-1)
+            });
+
+        HttpRequestMessage? sent = null;
+        string? body = null;
+        var handler = new StubHttpMessageHandler(request =>
+        {
+            sent = request;
+            body = request.Content!.ReadAsStringAsync().Result;
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"access_token":"new-token","refresh_token":"new-refresh","expire_in":14400,"error":"","message":""}""")
+            };
+        });
+        _httpClientFactory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(new HttpClient(handler));
+
+        var token = await service.GetValidTokenAsync(shopId, MarketplaceType.Shopee);
+
+        Assert.Equal("new-token", token);
+        var query = System.Web.HttpUtility.ParseQueryString(sent!.RequestUri!.Query);
+        Assert.Null(query["access_token"]);
+        Assert.Null(query["shop_id"]);
+        var timestamp = long.Parse(query["timestamp"]!);
+        var expectedSign = Ofertio.Business.Integrations.Common.MarketplaceSignatureHelper.GenerateShopeeSign(
+            MarketplaceTestOptionsFactory.ShopeePartnerId,
+            MarketplaceTestOptionsFactory.ShopeePartnerKey,
+            "/api/v2/auth/access_token/get",
+            timestamp);
+        Assert.Equal(expectedSign, query["sign"]);
+        Assert.Contains("\"refresh_token\":\"old-refresh\"", body);
+        Assert.Contains("\"shop_id\":123456", body);
+        _tokenRepository.Verify(r => r.UpsertAsync(It.Is<MarketplaceToken>(t =>
+            t.AccessToken == "new-token"
+            && t.RefreshToken == "new-refresh"
+            && t.RefreshExpiresAt > DateTime.UtcNow.AddDays(29))), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetValidTokenAsync_Shopee_ShouldThrowAndKeepToken_WhenShopeeReturnsErrorWith200()
+    {
+        const string shopId = "123456";
+        var service = CreateService();
+        _tokenRepository
+            .Setup(r => r.GetByShopAndMarketplaceAsync(shopId, MarketplaceType.Shopee))
+            .ReturnsAsync(new MarketplaceToken
+            {
+                ShopId = shopId,
+                MarketplaceType = MarketplaceType.Shopee,
+                AccessToken = "old-token",
+                RefreshToken = "old-refresh",
+                ExpiresAt = DateTime.UtcNow.AddMinutes(-1)
+            });
+        var handler = StubHttpMessageHandler.WithJsonResponse(
+            """{"error":"error_auth","message":"Invalid refresh_token","request_id":"abc"}""");
+        _httpClientFactory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(new HttpClient(handler));
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.GetValidTokenAsync(shopId, MarketplaceType.Shopee));
+
+        Assert.Contains("error_auth", ex.Message);
+        _tokenRepository.Verify(r => r.UpsertAsync(It.IsAny<MarketplaceToken>()), Times.Never);
+    }
+
+    [Fact]
     public void GenerateAuthorizationUrl_TikTokShop_ShouldUseCreatorLinkWithTrimmedServiceIdAndRedirect()
     {
         var options = MarketplaceTestOptionsFactory.TikTokOptions().Value;

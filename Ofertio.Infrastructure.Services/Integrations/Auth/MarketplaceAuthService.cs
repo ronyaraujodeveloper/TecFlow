@@ -24,6 +24,11 @@ public class MarketplaceAuthService : IMarketplaceAuthService
 {
     private static readonly TimeSpan ExpirySkew = TimeSpan.FromMinutes(5);
 
+    /// <summary>Validade do refresh_token da Shopee (a API não informa; documentação oficial: 30 dias).</summary>
+    public const int ShopeeRefreshTokenLifetimeSeconds = 30 * 24 * 3600;
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> RefreshLocks = new();
+
     private readonly IMarketplaceTokenRepository _tokenRepository;
     private readonly IMarketplaceAccountRepository _accountRepository;
     private readonly AppDbContext _context;
@@ -425,6 +430,92 @@ public class MarketplaceAuthService : IMarketplaceAuthService
             return stored.AccessToken;
         }
 
+        // O refresh_token da Shopee é de uso único: dois refresh simultâneos invalidam a loja.
+        var gate = RefreshLocks.GetOrAdd($"{type}:{shopId}", _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            return await RefreshStoredTokenAsync(shopId, type, cancellationToken);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    public async Task DeactivateShopAsync(
+        string shopId,
+        MarketplaceType type,
+        string reason,
+        CancellationToken cancellationToken = default)
+    {
+        var stored = await _tokenRepository.GetByShopAndMarketplaceAsync(shopId, type);
+        if (stored is not null)
+        {
+            stored.ExpiresAt = DateTime.UtcNow.AddMinutes(-1);
+            stored.RefreshToken = null;
+            stored.Touch();
+            await _tokenRepository.UpsertAsync(stored);
+        }
+
+        var accounts = await _context.MarketplaceAccounts
+            .IgnoreQueryFilters()
+            .Where(item => item.ShopId == shopId && item.MarketplaceType == type)
+            .ToListAsync(cancellationToken);
+        foreach (var account in accounts)
+        {
+            account.IsActive = false;
+            account.RefreshToken = null;
+            account.ExpiresAt = DateTime.UtcNow.AddMinutes(-1);
+            account.Touch();
+        }
+
+        var integrations = await _context.IntegracaoLojas
+            .IgnoreQueryFilters()
+            .Where(item => item.ShopId == shopId && item.PlatformType == type)
+            .ToListAsync(cancellationToken);
+        foreach (var integration in integrations)
+        {
+            integration.Status = MarketplaceIntegrationStatus.Inactive;
+            integration.RefreshToken = null;
+            integration.Touch();
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+        _logger.LogWarning("Loja {Marketplace} {ShopId} desativada: {Reason}", type, shopId, reason);
+    }
+
+    /// <summary>Força o refresh (worker proativo), respeitando a mesma trava por loja.</summary>
+    public async Task RefreshTokenAsync(string shopId, MarketplaceType type, CancellationToken cancellationToken = default)
+    {
+        var gate = RefreshLocks.GetOrAdd($"{type}:{shopId}", _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            await RefreshStoredTokenAsync(shopId, type, cancellationToken, force: true);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task<string> RefreshStoredTokenAsync(
+        string shopId,
+        MarketplaceType type,
+        CancellationToken cancellationToken,
+        bool force = false)
+    {
+        // Relê dentro da trava: outra requisição pode ter acabado de renovar.
+        var stored = await _tokenRepository.GetByShopAndMarketplaceAsync(shopId, type)
+            ?? throw new InvalidOperationException(
+                $"Nenhum token encontrado para shop '{shopId}' e marketplace '{type}'.");
+
+        if (!force && stored.ExpiresAt > DateTime.UtcNow.Add(ExpirySkew))
+        {
+            return stored.AccessToken;
+        }
+
         if (string.IsNullOrWhiteSpace(stored.RefreshToken))
         {
             throw new InvalidOperationException(
@@ -690,7 +781,7 @@ public class MarketplaceAuthService : IMarketplaceAuthService
             Content = JsonContent.Create(body)
         };
 
-        return await SendTokenRequestAsync(request, cancellationToken);
+        return WithShopeeRefreshLifetime(await SendTokenRequestAsync(request, cancellationToken));
     }
 
     private async Task<OAuthTokenPayload> RefreshTikTokTokenAsync(
@@ -718,15 +809,15 @@ public class MarketplaceAuthService : IMarketplaceAuthService
     {
         EnsureShopeeCredentials();
 
+        // auth/access_token/get é endpoint público: assinatura só com partner_id + path + timestamp,
+        // e shop_id/refresh_token vão no corpo (não na query nem na assinatura).
         var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var apiPath = NormalizeShopeePath(_shopeeOptions.RefreshTokenPath);
         var sign = _signatureService.GenerateShopeeSign(
             _shopeeOptions.PartnerId,
             _shopeeOptions.PartnerKey,
             apiPath,
-            timestamp,
-            stored.AccessToken,
-            stored.ShopId);
+            timestamp);
 
         var url = AppendQuery(
             $"{_shopeeOptions.ApiBaseUrl.TrimEnd('/')}/{_shopeeOptions.RefreshTokenPath.TrimStart('/')}",
@@ -734,9 +825,7 @@ public class MarketplaceAuthService : IMarketplaceAuthService
             {
                 ["partner_id"] = _shopeeOptions.PartnerId,
                 ["timestamp"] = timestamp.ToString(),
-                ["sign"] = sign,
-                ["shop_id"] = stored.ShopId,
-                ["access_token"] = stored.AccessToken
+                ["sign"] = sign
             });
 
         object partnerIdValue = int.TryParse(_shopeeOptions.PartnerId, out var partnerId)
@@ -758,7 +847,7 @@ public class MarketplaceAuthService : IMarketplaceAuthService
             Content = JsonContent.Create(body)
         };
 
-        return await SendTokenRequestAsync(request, cancellationToken);
+        return WithShopeeRefreshLifetime(await SendTokenRequestAsync(request, cancellationToken));
     }
 
     public const string TikTokShopOAuthClientName = "Ofertio.TikTokShopOAuth";
@@ -774,7 +863,8 @@ public class MarketplaceAuthService : IMarketplaceAuthService
 
         if (!response.IsSuccessStatusCode)
         {
-            _logger.LogWarning("OAuth token request failed: {Status} — {Body}", (int)response.StatusCode, content);
+            // Só status e código de erro: o corpo pode trazer tokens.
+            _logger.LogWarning("OAuth token request failed: {Status}", (int)response.StatusCode);
             throw new InvalidOperationException($"Falha na API OAuth ({(int)response.StatusCode}).");
         }
 
@@ -787,18 +877,34 @@ public class MarketplaceAuthService : IMarketplaceAuthService
                 : $"{errorMessage} (code {errorCode}).");
         }
 
+        if (string.IsNullOrWhiteSpace(payload.AccessToken))
+        {
+            _logger.LogWarning("OAuth token request respondeu sem access_token.");
+            throw new InvalidOperationException("A API OAuth respondeu sem access_token.");
+        }
+
         return payload;
     }
+
+    /// <summary>A Shopee não devolve a validade do refresh_token: aplica os 30 dias documentados.</summary>
+    private static OAuthTokenPayload WithShopeeRefreshLifetime(OAuthTokenPayload payload) =>
+        payload.RefreshTokenLifetimeSeconds > 0
+            ? payload
+            : payload with { RefreshTokenLifetimeSeconds = ShopeeRefreshTokenLifetimeSeconds };
 
     private static OAuthTokenPayload ParseTokenPayload(string content) =>
         ParseTokenPayload(content, out _, out _);
 
-    private static OAuthTokenPayload ParseTokenPayload(string content, out long? errorCode, out string? errorMessage)
+    /// <summary>
+    /// Erros: TikTok usa <c>code</c> numérico ≠ 0; Shopee usa <c>error</c> texto (ex.: <c>error_auth</c>) com HTTP 200.
+    /// </summary>
+    internal static OAuthTokenPayload ParseTokenPayload(string content, out string? errorCode, out string? errorMessage)
     {
         var parsed = JsonSerializer.Deserialize<MarketplaceOAuthTokenResponse>(content)
             ?? throw new InvalidOperationException("Resposta OAuth inválida.");
 
-        errorCode = parsed.ResolveErrorCode();
+        errorCode = parsed.ResolveErrorCode()?.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    ?? (string.IsNullOrWhiteSpace(parsed.Error) ? null : parsed.Error.Trim());
         errorMessage = parsed.Message;
         var now = DateTime.UtcNow;
         return new OAuthTokenPayload
@@ -983,7 +1089,7 @@ public class MarketplaceAuthService : IMarketplaceAuthService
             MarketplaceType = type
         };
 
-    private sealed class OAuthTokenPayload
+    internal sealed record OAuthTokenPayload
     {
         public string AccessToken { get; init; } = string.Empty;
         public string? RefreshToken { get; init; }

@@ -444,42 +444,56 @@ public class MarketplaceOrderService : IMarketplaceOrderService
         int hoursBack,
         CancellationToken cancellationToken)
     {
+        const int maxPages = 10;
         var accessToken = await _authService.GetValidTokenAsync(shopId, MarketplaceType.Shopee, cancellationToken);
         var timeTo = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var timeFrom = timeTo - (hoursBack * 3600);
-
-        var url = BuildShopeeSignedUrl(
-            _shopeeOptions.GetOrderListPath,
-            shopId,
-            accessToken,
-            new Dictionary<string, string?>
-            {
-                ["time_range_field"] = "update_time",
-                ["time_from"] = timeFrom.ToString(),
-                ["time_to"] = timeTo.ToString(),
-                ["page_size"] = "50"
-            });
-
-        using var response = await _shopeeClient.GetAsync(url, cancellationToken);
-        var list = await DeserializeShopeeAsync<ShopeeGetOrderListResponsePayload>(response, cancellationToken);
-        if (list?.OrderList is null)
-        {
-            return [];
-        }
-
         var results = new List<PollOrderCandidate>();
-        foreach (var entry in list.OrderList)
+        string? cursor = null;
+
+        for (var page = 0; page < maxPages; page++)
         {
-            if (string.IsNullOrWhiteSpace(entry.OrderSn))
+            var url = BuildShopeeSignedUrl(
+                _shopeeOptions.GetOrderListPath,
+                shopId,
+                accessToken,
+                new Dictionary<string, string?>
+                {
+                    ["time_range_field"] = "update_time",
+                    ["time_from"] = timeFrom.ToString(),
+                    ["time_to"] = timeTo.ToString(),
+                    ["page_size"] = "50",
+                    ["cursor"] = cursor,
+                    // Sem isso a Shopee devolve só order_sn, e o status vazio nunca baixaria estoque.
+                    ["response_optional_fields"] = "order_status"
+                });
+
+            using var response = await _shopeeClient.GetAsync(url, cancellationToken);
+            var list = await DeserializeShopeeAsync<ShopeeGetOrderListResponsePayload>(response, cancellationToken);
+            foreach (var entry in list?.OrderList ?? [])
             {
-                continue;
+                if (string.IsNullOrWhiteSpace(entry.OrderSn))
+                {
+                    continue;
+                }
+
+                // Pedido conhecido usa as linhas já gravadas: evita um get_order_detail por pedido a cada ciclo.
+                var known = await _orderRepository.ExistsAsync(entry.OrderSn, shopId, MarketplaceType.Shopee);
+                var lines = known
+                    ? []
+                    : await FetchShopeeOrderLinesAsync(shopId, entry.OrderSn, cancellationToken);
+                results.Add(new PollOrderCandidate(
+                    entry.OrderSn,
+                    entry.OrderStatus ?? string.Empty,
+                    lines));
             }
 
-            var lines = await FetchShopeeOrderLinesAsync(shopId, entry.OrderSn, cancellationToken);
-            results.Add(new PollOrderCandidate(
-                entry.OrderSn,
-                entry.OrderStatus ?? string.Empty,
-                lines));
+            if (list is null || !list.More || string.IsNullOrWhiteSpace(list.NextCursor))
+            {
+                break;
+            }
+
+            cursor = list.NextCursor;
         }
 
         return results;

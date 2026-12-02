@@ -131,6 +131,45 @@ public class MarketplaceOrderServiceTests
     }
 
     [Fact]
+    public async Task SyncMissingOrdersPolling_Shopee_ShouldRequestStatusAndFollowCursor()
+    {
+        var service = CreateService();
+        _authService
+            .Setup(a => a.GetValidTokenAsync("10", MarketplaceType.Shopee, It.IsAny<CancellationToken>()))
+            .ReturnsAsync("access-token");
+        _orderRepository.Setup(r => r.ExistsAsync(It.IsAny<string>(), "10", MarketplaceType.Shopee)).ReturnsAsync(true);
+        _orderRepository
+            .Setup(r => r.GetByExternalIdAsync(It.IsAny<string>(), "10", MarketplaceType.Shopee))
+            .ReturnsAsync((string id, string _, MarketplaceType _) => new MarketplaceOrder
+            {
+                ExternalOrderId = id,
+                ShopId = "10",
+                MarketplaceType = MarketplaceType.Shopee,
+                Status = "READY_TO_SHIP",
+                StockDeducted = true
+            });
+
+        var requested = new List<string>();
+        _shopeeClient
+            .Setup(c => c.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string url, CancellationToken _) =>
+            {
+                requested.Add(url);
+                var json = url.Contains("cursor=page2", StringComparison.Ordinal)
+                    ? """{"error":"","response":{"order_list":[{"order_sn":"B","order_status":"SHIPPED"}],"more":false}}"""
+                    : """{"error":"","response":{"order_list":[{"order_sn":"A","order_status":"READY_TO_SHIP"}],"more":true,"next_cursor":"page2"}}""";
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
+            });
+
+        var result = await service.SyncMissingOrdersPollingAsync("10", MarketplaceType.Shopee, 24);
+
+        Assert.True(result.Status);
+        Assert.Equal(2, requested.Count);
+        Assert.All(requested, url => Assert.Contains("response_optional_fields=order_status", url, StringComparison.Ordinal));
+        Assert.DoesNotContain(requested, url => url.Contains("get_order_detail", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task ProcessWebhookOrderAsync_ShouldAcknowledgeUnknownPushCode()
     {
         var service = CreateService();

@@ -14,6 +14,7 @@ public static class MarketplaceOrderRegistrationExtensions
         services.AddScoped<IMarketplaceWebhookSignatureVerifier, MarketplaceWebhookSignatureVerifier>();
         services.AddScoped<IMarketplaceStockService, MarketplaceStockService>();
         services.AddScoped<IMarketplaceOrderService, MarketplaceOrderService>();
+        services.AddScoped<Ofertio.Infrastructure.Services.Integrations.Shopee.ShopeeShopMaintenanceService>();
         return services;
     }
 }

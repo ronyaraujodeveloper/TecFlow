@@ -15,8 +15,10 @@ public static class AffiliateLinkInfrastructureServiceCollectionExtensions
     {
         // Estes clientes abrem URLs informadas por usuários (inclusive na página pública anônima):
         // o handler só conecta em IPs da internet pública, nunca na rede interna (SSRF).
+        // UrlExpansion não segue redirecionamentos: o UrlExpansionService decide salto a salto
+        // (ex.: para na página de produto do Mercado Livre sem baixá-la).
         services.AddHttpClient(IntegrationHttpClientNames.UrlExpansion)
-            .ConfigurePrimaryHttpMessageHandler(() => PublicNetworkHttpHandler.Create())
+            .ConfigurePrimaryHttpMessageHandler(() => PublicNetworkHttpHandler.Create(allowAutoRedirect: false))
             .ConfigureHttpClient(ConfigureExpansionClient);
 
         services.AddHttpClient(IntegrationHttpClientNames.UrlExpansionFollow)

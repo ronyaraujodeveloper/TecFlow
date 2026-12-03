@@ -1,7 +1,9 @@
 ﻿using System.Net;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Moq;
 using Ofertio.Business.Dto;
+using Ofertio.Business.Integrations.Common;
 using Ofertio.Business.Interfaces.Services;
 using Ofertio.Business.Service.Application;
 using Ofertio.Business.Service.LinkStrategies;
@@ -41,6 +43,61 @@ public class UrlExpansionServiceTests
 
         Assert.StartsWith("https://produto.mercadolivre.com.br/MLB-4012345678", expanded, StringComparison.Ordinal);
         Assert.DoesNotContain(requested, url => url.Contains("produto.mercadolivre.com.br", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ExpandUrlAsync_ShouldStopAtMercadoLivreProductUrl_WhenGenericShortenerRedirects()
+    {
+        var requested = new List<string>();
+        var handler = new StubHttpMessageHandler(request =>
+        {
+            requested.Add(request.RequestUri!.ToString());
+            if (request.RequestUri!.Host.Contains("tinyurl.com"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.MovedPermanently)
+                {
+                    Headers = { Location = new Uri("https://produto.mercadolivre.com.br/MLB-4012345678-fone-_JM") }
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        var service = new UrlExpansionService(
+            new StubHttpClientFactory(handler),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<UrlExpansionService>.Instance);
+
+        var expanded = await service.ExpandUrlAsync("https://tinyurl.com/abc123");
+
+        Assert.StartsWith("https://produto.mercadolivre.com.br/MLB-4012345678", expanded, StringComparison.Ordinal);
+        Assert.Equal(["https://tinyurl.com/abc123"], requested);
+    }
+
+    [Fact]
+    public void ExpansionClient_ShouldNotAutoRedirect_AndKeepPublicNetworkProtection()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddAffiliateLinkInfrastructureServices();
+        using var provider = services.BuildServiceProvider();
+        var factory = provider.GetRequiredService<IHttpMessageHandlerFactory>();
+
+        var expansion = GetPrimaryHandler(factory.CreateHandler(IntegrationHttpClientNames.UrlExpansion));
+        var follow = GetPrimaryHandler(factory.CreateHandler(IntegrationHttpClientNames.UrlExpansionFollow));
+
+        Assert.False(expansion.AllowAutoRedirect);
+        Assert.NotNull(expansion.ConnectCallback);
+        Assert.True(follow.AllowAutoRedirect);
+        Assert.NotNull(follow.ConnectCallback);
+    }
+
+    private static SocketsHttpHandler GetPrimaryHandler(HttpMessageHandler handler)
+    {
+        while (handler is DelegatingHandler delegating)
+        {
+            handler = delegating.InnerHandler!;
+        }
+
+        return Assert.IsType<SocketsHttpHandler>(handler);
     }
 
     [Fact]

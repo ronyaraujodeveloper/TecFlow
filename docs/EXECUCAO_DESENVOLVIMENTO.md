@@ -1,8 +1,28 @@
 ﻿# Roteiro de desenvolvimento (IIS local + SQL Express)
 
-> Instruções para o agente. Execute as fases em sequência quando o usuário pedir para preparar, publicar ou validar o ambiente de desenvolvimento. "Publicar no dev" = fase 1.
+> Instruções para o agente. Quando o usuário pedir para **rodar este arquivo**, **publicar no dev** ou **entregar no dev**, faça a fase 1: commitar tudo o que está pendente na branch da tarefa, levar para a branch `desenvolvimento` e publicar no IIS. As demais fases são para preparar ou validar o ambiente.
 
-O desenvolvimento roda **na máquina local, sem Docker**: a API e a WebUi no **IIS**, o banco no **SQL Server Express** do Windows. É o ambiente mais leve. O que ele não cobre se testa na homologação (Docker, igual à produção), que liga sozinha quando a tarefa é entregue na branch `homologacao` ([`EXECUCAO_HOMOLOGACAO.md`](./EXECUCAO_HOMOLOGACAO.md)).
+O desenvolvimento roda **na máquina local, sem Docker**: a API e a WebUi no **IIS**, o banco no **SQL Server Express** do Windows. É o ambiente mais leve. O que ele não cobre se testa na homologação (Docker, igual à produção), que recebe o que está na `desenvolvimento` ([`EXECUCAO_HOMOLOGACAO.md`](./EXECUCAO_HOMOLOGACAO.md)).
+
+**Fluxo das branches:**
+
+```
+feat/xyz ──(este roteiro)──► desenvolvimento ──(roteiro da hml)──► homologacao ──► esteira
+feat/xyz ──(roteiro da produção, depois de validada na hml)──────────────────► main ──► VPS
+```
+
+- Cada tarefa tem a sua branch (`feat/`, `fix/`, `docs/`, `chore/`), **criada a partir da `main`** (seção abaixo).
+- `desenvolvimento` e `homologacao` são branches de **integração**: só recebem merge, nunca commit direto.
+- A produção recebe a **tarefa**, não a `desenvolvimento` nem a `homologacao`. Assim uma tarefa aprovada pode ir sozinha, mesmo com outra ainda em teste.
+
+## Começar uma tarefa nova
+
+```powershell
+git fetch origin
+git switch -c feat/nome-da-tarefa origin/main
+```
+
+A tarefa nasce da `main` para poder ir sozinha para a produção. Se nascesse da `desenvolvimento`, levaria junto tudo o que ainda não foi aprovado.
 
 | | Endereço | Site / pool do IIS |
 |---|---|---|
@@ -61,14 +81,39 @@ sqlcmd -S .\SQLEXPRESS -E -b -Q "RESTORE DATABASE [Ofertio] FROM DISK=N'$pastaBa
 .\Publicar-Desenvolvimento-IIS.ps1 -Configurar
 ```
 
-## Fase 1 — Publicar no dev
+## Fase 1 — Entregar no dev
 
-PowerShell **como administrador**, na pasta de trabalho, na branch da tarefa:
+PowerShell **como administrador**, na pasta de trabalho, na branch da tarefa (no exemplo, `feat/xyz`):
 
 ```powershell
+# 1) commitar tudo o que está pendente na tarefa
+.\NormalizarEncodingPrecoce.ps1
+git status
+git add -A
+git commit -m "<mensagem que descreve a mudança>"
+git push -u origin feat/xyz
+
+# 2) levar a tarefa para a desenvolvimento
+git switch desenvolvimento
+git pull --ff-only
+git merge --no-ff feat/xyz
+git push origin desenvolvimento
+
+# 3) publicar no IIS o que está na desenvolvimento
 .\Publicar-Desenvolvimento-IIS.ps1             # build, testes, publish, migrations, troca e smoke test
 .\Publicar-Desenvolvimento-IIS.ps1 -SemTestes  # mais rápido, para iterações pequenas
+
+# 4) voltar para a tarefa
+git switch feat/xyz
 ```
+
+Regras para o agente:
+
+- Antes do `git add -A`, confira o `git status`: não inclua `.env`, `.env.dev`, `*.bak`, `*.pfx`, `App_Data` nem segredo. A mensagem do commit é escrita pelo agente, a partir das alterações.
+- Sem nada pendente, pule o passo 1 e siga com o merge.
+- **Na `desenvolvimento`, `homologacao` ou `main` com alterações pendentes:** não commite nelas. Pergunte o nome da tarefa e crie a branch antes (`git switch -c feat/<nome>`; as alterações vão junto).
+- **Conflito no merge:** pare e mostre ao usuário os arquivos em conflito. Não resolva escolhendo um lado às cegas.
+- Se a publicação no IIS falhar, a `desenvolvimento` já tem a tarefa: corrija na branch da tarefa e rode a fase 1 de novo.
 
 O que o [`Publicar-Desenvolvimento-IIS.ps1`](../Publicar-Desenvolvimento-IIS.ps1) faz:
 
@@ -160,3 +205,5 @@ O dev **não segue o Docker de propósito**: ele troca fidelidade por leveza. A 
 - Não usar `api:8080` ou `sqlserver` no Development. Esses nomes só existem dentro da rede Docker.
 - Não rodar `dotnet ef database update` em base vazia.
 - Não editar uma migration que já chegou na `homologacao`.
+- Não commitar direto na `desenvolvimento`, na `homologacao` nem na `main`: elas só recebem merge.
+- Não criar tarefa nova a partir da `desenvolvimento`: ela nasce da `main`.

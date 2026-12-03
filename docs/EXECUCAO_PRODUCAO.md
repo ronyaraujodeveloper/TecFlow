@@ -1,6 +1,6 @@
 ﻿# Roteiro de deploy em produção (Docker)
 
-> Instruções para o Cursor Agent. Execute as fases em sequência quando o usuário pedir para rodar este arquivo, publicar a produção ou implantar a nova versão na VPS.
+> Instruções para o agente. Execute as fases em sequência quando o usuário pedir para rodar este arquivo, publicar a produção ou implantar a nova versão na VPS. Ao terminar (fase 5), deixe a pasta de trabalho na branch `desenvolvimento`.
 
 A configuração do ambiente está em [`CONFIGURACAO_PRODUCAO_DOCKER.md`](./CONFIGURACAO_PRODUCAO_DOCKER.md). Regra dos ambientes: [`rules/ambientes-docker.md`](./rules/ambientes-docker.md). Este arquivo substitui o fluxo antigo de [`BUILD_PRODUCAO.md`](./arquivo/BUILD_PRODUCAO.md), arquivado.
 
@@ -16,7 +16,14 @@ C="-f /var/www/ofertio/docker-compose.yml --project-directory /var/www/ofertio"
 
 ## Fase 1 — Código local
 
-**Pré-requisito:** a tarefa já foi **validada na homologação**. O commit dela precisa estar contido no que a esteira publicou (`C:\Programacao\Tecso.Ofertio.Homologacao\logs\publicado.txt`; ver [`EXECUCAO_HOMOLOGACAO.md`](./EXECUCAO_HOMOLOGACAO.md)). Não publique a homologação nesta fase: ela já deve ter validado este código.
+**Pré-requisito:** a tarefa já foi **validada na homologação**. O commit dela precisa estar contido no que a esteira publicou (`C:\Programacao\Tecso.Ofertio.Homologacao\logs\publicado.txt`; ver [`EXECUCAO_HOMOLOGACAO.md`](./EXECUCAO_HOMOLOGACAO.md)). Não publique a homologação nesta fase: ela já deve ter validado este código. Para conferir (sem resposta = ok):
+
+```powershell
+$publicado = (Get-Content C:\Programacao\Tecso.Ofertio.Homologacao\logs\publicado.txt -TotalCount 1).Split(' ')[0]   # linha: <commit> <data> <hora> <branch>
+git merge-base --is-ancestor feat/xyz $publicado; if (-not $?) { 'A tarefa NÃO está no que a homologação publicou' }
+```
+
+Se o usuário não disser qual tarefa, liste as que estão na `homologacao` e ainda não estão na `main` (`git log --oneline --first-parent origin/main..origin/homologacao`) e pergunte.
 
 1. Confira `git status` na pasta de trabalho. Não inclua `.env`, `.env.dev`, `*.pfx`, `App_Data` nem segredo.
 2. Leve a **tarefa** (não a branch `homologacao`, que pode ter outras tarefas ainda em teste) para a `main`, que é a branch que a VPS acompanha:
@@ -157,6 +164,17 @@ git push origin $tag
 ```
 
 Confira se o commit da tag é o mesmo da VPS: `git rev-parse --short $tag` aqui e `git rev-parse --short HEAD` em `/var/www/ofertio`. O changelog é o `git log <tag anterior>..<tag>`.
+
+**Voltar para a `desenvolvimento`** (último passo). Se a `main` ganhou commit que a `desenvolvimento` não tem (por exemplo, o script de migration em `scripts/producao/`), leve-o junto:
+
+```powershell
+git switch desenvolvimento
+git pull --ff-only
+git merge --no-ff origin/main     # "Already up to date" = nada a levar
+git push origin desenvolvimento
+```
+
+**Ao terminar, a pasta de trabalho fica na `desenvolvimento`.** Para começar algo novo, crie a tarefa a partir da `main` ([`EXECUCAO_DESENVOLVIMENTO.md`](./EXECUCAO_DESENVOLVIMENTO.md), "Começar uma tarefa nova").
 
 ## Fase 6 — O que não fazer
 

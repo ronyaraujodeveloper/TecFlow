@@ -5,16 +5,17 @@
 
 ## 1. Ciclo de uma tarefa
 
-1. **Entender.** Ler o `CLAUDE.md`, o documento de `docs/padroes/` ou `docs/projeto/` da área e o código envolvido. Se faltar informação que só o dono sabe, perguntar antes de codar.
+1. **Entender.** Ler o `CLAUDE.md`, o documento de `docs/padroes/` ou `docs/projeto/` da área e o código envolvido. Procurar implementação existente (Grep pelo nome do conceito e pelos pontos de extensão listados no `CLAUDE.md`) antes de decidir criar arquivo. Se faltar informação que só o dono sabe, perguntar antes de codar.
 2. **Planejar.** Tarefa com mais de um arquivo, mudança de contrato, migration, segurança ou pagamento: mostrar o plano (arquivos, passos, riscos, testes) e esperar aprovação.
 3. **Mudar pouco.** Uma tarefa por vez, diff pequeno. Não refatorar o que não foi pedido; anotar a sugestão no fim.
 4. **Testar.** Escrever ou ajustar o teste junto com o código.
 5. **Verificar.** Rodar build e testes. Só então dizer que terminou, citando o resultado (quantos testes, warnings).
-6. **Relatar.** Arquivos alterados, documentação atualizada, o que ficou pendente ou foi pulado e por quê.
+6. **Relatar.** Arquivos alterados, documentação atualizada e, obrigatoriamente, um bloco final "Não verifiquei / pulei" com o que ficou pendente, não foi testado ou foi pulado e por quê (escrever "nada" quando for o caso).
 
 ## 2. A IA DEVE
 
 - Seguir a Definição de Pronto (`definicao-de-pronto.md`).
+- Reaproveitar ou estender o que já existe antes de criar classe, helper, DTO ou extensão. Código novo que duplica algo existente é defeito; arquivo novo é justificado no relato.
 - Preservar validações, regras de negócio e comportamento fora do escopo. Remover algo existente exige pedido explícito.
 - Citar `arquivo:linha` ao afirmar algo sobre o código.
 - Apontar quando o pedido conflita com uma regra escrita, antes de seguir.

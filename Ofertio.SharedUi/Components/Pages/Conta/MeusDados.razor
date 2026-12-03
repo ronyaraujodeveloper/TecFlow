@@ -4,6 +4,7 @@
 @using Ofertio.Business.Service.Common
 @inject IMyAccountApiService AccountApi
 @inject IToastService ToastService
+@inject Ofertio.Util.Address.ICepService CepService
 @inject NavigationManager Navigation
 
 <PageTitle>Meus dados — Ofertio</PageTitle>
@@ -110,7 +111,9 @@
                     <div class="col-12 col-sm-4 col-md-3">
                         <label class="form-label small fw-semibold" for="profile-cep">CEP</label>
                         <input id="profile-cep" class="form-control" maxlength="9" inputmode="numeric" autocomplete="postal-code"
-                               placeholder="00000-000" @bind="_form.PostalCode" />
+                               placeholder="00000-000" aria-describedby="profile-cep-hint"
+                               @bind="_form.PostalCode" @bind:after="OnPostalCodeChangedAsync" />
+                        <div id="profile-cep-hint" class="form-text" aria-live="polite">@_cepHint</div>
                     </div>
                     <div class="col-12 col-sm-8 col-md-6">
                         <label class="form-label small fw-semibold" for="profile-street">Rua</label>
@@ -204,6 +207,37 @@
             _form.CityId = null;
             _form.CityName = null;
         }
+    }
+
+    private string? _cepHint;
+
+    /// <summary>CEP válido: busca no ViaCEP e preenche rua, bairro, UF e cidade. Sem resposta, a pessoa segue à mão.</summary>
+    private async Task OnPostalCodeChangedAsync()
+    {
+        var cep = Ofertio.Util.Validation.ValidationHelper.NormalizeCepDigits(_form.PostalCode);
+        if (cep is null)
+        {
+            _cepHint = null;
+            return;
+        }
+
+        _cepHint = "Buscando endereço...";
+        var address = await CepService.SearchCepAsync(cep);
+        if (address is null)
+        {
+            _cepHint = "Não encontramos este CEP agora. Preencha o endereço manualmente.";
+            return;
+        }
+
+        UserProfileRules.ApplyCepAddress(_form, address);
+        await LoadCitiesAsync();
+        var cityName = UserProfileRules.MatchCityName(_cityOptions.Select(option => option.Label), address.City);
+        if (cityName is not null)
+        {
+            OnCityChanged([_cityOptions.First(option => option.Label == cityName).Value]);
+        }
+
+        _cepHint = null;
     }
 
     private void OnCityChanged(IReadOnlyCollection<string> selected)

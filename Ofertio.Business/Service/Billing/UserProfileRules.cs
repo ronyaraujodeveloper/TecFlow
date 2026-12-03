@@ -1,6 +1,7 @@
 ﻿using Ofertio.Business.Dto;
 using Ofertio.Business.Service.Common;
 using Ofertio.Core.Entities;
+using Ofertio.Util.Address;
 using Validation = Ofertio.Util.Validation.ValidationHelper;
 
 namespace Ofertio.Business.Service.Billing;
@@ -140,6 +141,40 @@ public static class UserProfileRules
 
     public static bool IsValidDocument(string? document, bool company) =>
         company ? Validation.IsValidCnpj(document) : Validation.IsValidCpf(document);
+
+    /// <summary>
+    /// Endereço do ViaCEP no formulário: rua, bairro e UF só quando vierem preenchidos (CEP geral de cidade não traz rua).
+    /// Número e complemento ficam como estão. Troca de UF limpa a cidade, que é escolhida na lista da nova UF.
+    /// </summary>
+    public static void ApplyCepAddress(UserProfileDto profile, CepResultDto address)
+    {
+        if (!string.IsNullOrWhiteSpace(address.Street))
+        {
+            profile.Street = address.Street.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(address.Neighborhood))
+        {
+            profile.District = address.Neighborhood.Trim();
+        }
+
+        var state = BrazilTimeZoneRules.NormalizeStateCode(address.State);
+        if (state is not null && !string.Equals(state, profile.State?.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            profile.State = state;
+            profile.CityId = null;
+            profile.CityName = null;
+        }
+    }
+
+    /// <summary>Nome da lista igual à cidade do ViaCEP, sem diferenciar acento e caixa; null quando não houver.</summary>
+    public static string? MatchCityName(IEnumerable<string> candidates, string? city)
+    {
+        var target = LocationNameNormalizer.Normalize(city);
+        return target.Length == 0
+            ? null
+            : candidates.FirstOrDefault(candidate => LocationNameNormalizer.Normalize(candidate) == target);
+    }
 
     /// <summary>CPF 000.000.000-00 ou CNPJ 00.000.000/0000-00; outros valores voltam como vieram.</summary>
     public static string? FormatDocument(string? document)

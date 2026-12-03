@@ -56,5 +56,10 @@ public sealed class CepService : ICepService
         {
             return null;
         }
+        catch (NotSupportedException)
+        {
+            // ViaCEP fora do ar pode responder uma página HTML em vez de JSON.
+            return null;
+        }
     }
 }

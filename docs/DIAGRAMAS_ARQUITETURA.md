@@ -81,8 +81,10 @@ sequenceDiagram
     participant A as API (controllers)
     participant S as Services (Business + Infrastructure.Services)
     participant D as SQL Server (Ofertio)
+    participant V as ViaCEP (público)
 
     B->>W: página / ação da tela
+    W->>V: CEP em /meus-dados (ICepService, sem token; falha vira aviso na tela)
     W->>A: serviço HTTP da SharedUi (OrquestradorApi:BaseUrl)
     B->>W: /api/mercadolivre/callback, /notifications ou /r/{code}
     W->>Y: rota repassada

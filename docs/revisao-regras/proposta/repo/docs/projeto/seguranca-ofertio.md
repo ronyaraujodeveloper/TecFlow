@@ -50,3 +50,5 @@
 ## 7. Integrações
 
 Limites com marketplaces (só API oficial, sem contornar anti-robô, OAuth com PKCE e state selado): [integracoes-marketplaces.md](./integracoes-marketplaces.md) §1–§3.
+
+- DEVE (S17): cliente HTTP que abre URL vinda de usuário (expansão de link, metadados de produto, imagem) usa `PublicNetworkHttpHandler.Create(...)` em `Ofertio.Infrastructure.Services/Integrations/Common/`. Ele resolve o DNS e só conecta em IP público (`NetworkAddressRules.IsPublic`, no Business), inclusive em cada redirecionamento. NÃO DEVE criar `HttpClientHandler`/`SocketsHttpHandler` próprio para esses clientes. Verificação: `NetworkAddressRulesTests` recusa `127.0.0.1`, `localhost` e `169.254.169.254`.

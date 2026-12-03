@@ -203,7 +203,12 @@ public sealed class ShopeeLinkStrategy : IPlatformLinkStrategy
         var official = await _affiliateLinkClient.GenerateShortLinkAsync(
             store,
             ShopeeCommissionUrlBuilder.ToUniversalWebUrl(productIds),
-            ["ofertio", store.FriendlyName, _generationContext.CustomNickname],
+            [
+                ShopeeLinkAttribution.SourceSubId,
+                ShopeeLinkAttribution.BuildGroupSubId(_generationContext.LinkGroupId),
+                store.FriendlyName,
+                _generationContext.CustomNickname
+            ],
             cancellationToken);
 
         if (official.Success)

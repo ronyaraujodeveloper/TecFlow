@@ -7,6 +7,23 @@ namespace Ofertio.Business.Service.Radar;
 
 public static class OfficialCatalogSearchRules
 {
+    /// <summary>
+    /// <c>sortType</c> do productOfferV2 da Shopee: 2 = mais vendidos, 4 = menor preço, 5 = maior comissão.
+    /// Nulo = relevância (ordem padrão da Shopee). O filtro "só mais vendidos" também pede a ordem por vendas.
+    /// </summary>
+    public static int? ShopeeSortType(string? sortBy, bool? bestSellersOnly) =>
+        sortBy?.Trim().ToLowerInvariant() switch
+        {
+            SortBestSellers => 2,
+            SortLowestPrice => 4,
+            SortHighestCommission => 5,
+            _ => bestSellersOnly == true ? 2 : null
+        };
+
+    /// <summary>Página da Shopee a partir do deslocamento do "carregar mais" do Radar (começa em 1).</summary>
+    public static int ShopeePage(int offset, int limit) =>
+        offset <= 0 || limit <= 0 ? 1 : (offset / limit) + 1;
+
     public const int MinKeywordLength = 2;
     public const int DefaultLimit = 20;
     public const int MaxLimit = 20;

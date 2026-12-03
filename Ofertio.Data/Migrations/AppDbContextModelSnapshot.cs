@@ -80,6 +80,80 @@ namespace Ofertio.Data.Migrations
                     b.ToTable("Afiliados");
                 });
 
+            modelBuilder.Entity("Ofertio.Core.Entities.AffiliateConversion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<Guid?>("AffiliateLinkId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Commission")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("ConversionId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("LinkGroupId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("MarketplaceAccountId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MarketplaceType")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("OrderAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("OrderId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("OrderStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTime>("PurchaseTimeUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UtmContent")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LinkGroupId");
+
+                    b.HasIndex("UserId", "PurchaseTimeUtc");
+
+                    b.HasIndex("MarketplaceType", "MarketplaceAccountId", "ConversionId", "OrderId")
+                        .IsUnique();
+
+                    b.ToTable("AffiliateConversions", (string)null);
+                });
+
             modelBuilder.Entity("Ofertio.Core.Entities.AffiliateMiningProfile", b =>
                 {
                     b.Property<int>("Id")

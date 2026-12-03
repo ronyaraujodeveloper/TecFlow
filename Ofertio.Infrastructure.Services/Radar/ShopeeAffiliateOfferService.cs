@@ -54,7 +54,7 @@ public sealed class ShopeeAffiliateOfferService : IShopeeAffiliateOfferService
             // IDs já validados como numéricos: seguros para o literal GraphQL (o schema usa Int64).
             var query =
                 "{ productOfferV2(shopId: " + shopId.Trim() + ", itemId: " + itemId.Trim()
-                + ") { nodes { productName priceMin commissionRate productStatus shopName } } }";
+                + ") { nodes { productName priceMin commissionRate productStatus shopName imageUrl } } }";
             var jsonBody = ShopeeAffiliateGraphQl.BuildPayload(query);
             using var request = ShopeeAffiliateGraphQl.CreateRequest(appId!, secret!, jsonBody);
             using var response = await _http.SendAsync(request, cancellationToken);
@@ -75,10 +75,22 @@ public sealed class ShopeeAffiliateOfferService : IShopeeAffiliateOfferService
         }
     }
 
+    /// <summary>productOfferV2 por palavra-chave, com página e sortType (2 vendidos, 4 menor preço, 5 comissão).</summary>
+    public static string BuildSearchQuery(string keyword, int limit, int page, int? sortType)
+    {
+        var escaped = OfficialCatalogSearchRules.EscapeGraphQl(keyword.Trim());
+        var sort = sortType is >= 1 and <= 5 ? ", sortType: " + sortType.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty;
+        return "{ productOfferV2(keyword: \"" + escaped + "\", page: " + Math.Max(1, page).ToString(System.Globalization.CultureInfo.InvariantCulture)
+               + ", limit: " + limit.ToString(System.Globalization.CultureInfo.InvariantCulture) + sort
+               + ") { nodes { itemId shopId productName priceMin productStatus imageUrl productLink shopName shopType commissionRate commission sales ratingStar priceDiscountRate } } }";
+    }
+
     public async Task<OfficialCatalogChannelResult> SearchProductsAsync(
         int userId,
         string query,
         int limit = 20,
+        int page = 1,
+        int? sortType = null,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(query))
@@ -94,11 +106,7 @@ public sealed class ShopeeAffiliateOfferService : IShopeeAffiliateOfferService
 
         try
         {
-            var escaped = OfficialCatalogSearchRules.EscapeGraphQl(query.Trim());
-            var size = OfficialCatalogSearchRules.ClampLimit(limit);
-            var gql =
-                "{ productOfferV2(keyword: \"" + escaped + "\", page: 1, limit: " + size
-                + ") { nodes { itemId shopId productName priceMin productStatus imageUrl productLink shopName shopType commissionRate commission sales ratingStar priceDiscountRate } } }";
+            var gql = BuildSearchQuery(query, OfficialCatalogSearchRules.ClampLimit(limit), page, sortType);
             var jsonBody = ShopeeAffiliateGraphQl.BuildPayload(gql);
             using var request = ShopeeAffiliateGraphQl.CreateRequest(appId!, secret!, jsonBody);
             using var response = await _http.SendAsync(request, cancellationToken);
@@ -155,6 +163,7 @@ public sealed class ShopeeAffiliateOfferService : IShopeeAffiliateOfferService
             Status = LiveSearchRules.MapListingStatus(status, available),
             Price = price,
             ProductName = node.TryGetProperty("productName", out var name) ? name.GetString() : null,
+            ImageUrl = node.TryGetProperty("imageUrl", out var image) && image.ValueKind == JsonValueKind.String ? image.GetString() : null,
             CouponCode = node.TryGetProperty("commissionRate", out _) ? null : null,
             Source = "Api",
             Platform = MarketplaceType.Shopee

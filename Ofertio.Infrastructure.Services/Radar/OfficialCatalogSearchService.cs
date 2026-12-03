@@ -71,8 +71,15 @@ public sealed class OfficialCatalogSearchService : IOfficialCatalogSearchService
         var mlTask = includeMl
             ? SearchMercadoLivreSafeAsync(userId, keyword, limit, filter, cancellationToken)
             : skipped;
+        // A Shopee ordena do lado dela (mais vendidos, maior comissão, menor preço) e pagina junto com o "carregar mais".
         var shopeeTask = includeShopee
-            ? _shopee.SearchProductsAsync(userId, keyword, limit, cancellationToken)
+            ? _shopee.SearchProductsAsync(
+                userId,
+                keyword,
+                limit,
+                OfficialCatalogSearchRules.ShopeePage(filter.MercadoLivreOffset, limit),
+                OfficialCatalogSearchRules.ShopeeSortType(filter.SortBy, filter.BestSellersOnly),
+                cancellationToken)
             : skipped;
         var amazonTask = includeAmazon
             ? _amazon.SearchProductsAsync(userId, keyword, limit, cancellationToken)

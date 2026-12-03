@@ -110,7 +110,8 @@ internal static class MarketplaceProductMapper
 
         return new Product
         {
-            ExternalProductId = item.ItemId.ToString(),
+            // "itemId-modelId": o update_stock da Shopee precisa do model_id da variação, e o SKU do vendedor não o carrega.
+            ExternalProductId = $"{item.ItemId}-{model.ModelId}",
             SkuCode = sku,
             Name = item.ItemName ?? string.Empty,
             Description = item.Description ?? string.Empty,

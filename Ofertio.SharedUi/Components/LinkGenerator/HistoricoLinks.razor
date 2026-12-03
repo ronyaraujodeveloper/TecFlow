@@ -186,9 +186,18 @@
                         }
 
                         <div class="d-flex align-items-center justify-content-between gap-2 mt-3">
-                            <div class="link-history-clicks">
-                                <span class="link-history-clicks-value">@(item?.ClickCount ?? 0)</span>
-                                <span class="link-history-clicks-label">cliques</span>
+                            <div class="d-flex align-items-center gap-3">
+                                <div class="link-history-clicks">
+                                    <span class="link-history-clicks-value">@(item?.ClickCount ?? 0)</span>
+                                    <span class="link-history-clicks-label">cliques</span>
+                                </div>
+                                @if (item is { SalesCount: > 0 })
+                                {
+                                    <div class="link-history-clicks" title="Comissão confirmada: @ProductMetadataHtmlParser.FormatBrl(item.CommissionConfirmed)">
+                                        <span class="link-history-clicks-value">@item.SalesCount</span>
+                                        <span class="link-history-clicks-label">@(item.SalesCount == 1 ? "venda" : "vendas") · @item.FormattedCommissionTotal</span>
+                                    </div>
+                                }
                             </div>
                             <div class="d-inline-flex gap-1">
                                 <button type="button"
@@ -298,6 +307,12 @@
                                 </td>
                                 <td class="text-end">
                                     <span class="link-history-clicks-inline">@(item?.ClickCount ?? 0)</span>
+                                    @if (item is { SalesCount: > 0 })
+                                    {
+                                        <div class="small text-success text-nowrap" title="Comissão confirmada: @ProductMetadataHtmlParser.FormatBrl(item.CommissionConfirmed)">
+                                            @item.SalesCount @(item.SalesCount == 1 ? "venda" : "vendas") · @item.FormattedCommissionTotal
+                                        </div>
+                                    }
                                 </td>
                                 <td class="text-end">
                                     <div class="d-inline-flex gap-1">

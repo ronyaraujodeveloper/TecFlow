@@ -727,7 +727,10 @@ public class MarketplaceAuthService : IMarketplaceAuthService
         catch (Exception ex) when (AllowsHomologShortcuts())
         {
             _logger.LogError(ex, "Falha ao assinar URL OAuth Shopee. Usando fallback sandbox (só dev/homologação).");
-            return ShopeeAuthorizationUrlFactory.BuildSandboxFallback(redirectUri, state);
+            return ShopeeAuthorizationUrlFactory.BuildSandboxFallback(
+                redirectUri,
+                state,
+                ShopeeAuthorizationUrlFactory.ResolveAuthPartnerUrl(_shopeeOptions.ApiBaseUrl, _shopeeOptions.AuthPartnerPath));
         }
     }
 

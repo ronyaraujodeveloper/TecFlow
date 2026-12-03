@@ -226,6 +226,57 @@ public class IntegracaoLojaServiceTests
             Times.Never);
     }
 
+    [Theory]
+    [InlineData(Ofertio.Business.Integrations.Shopee.ShopeeCredentialCheckStatus.Invalid, false)]
+    [InlineData(Ofertio.Business.Integrations.Shopee.ShopeeCredentialCheckStatus.Unknown, true)]
+    [InlineData(Ofertio.Business.Integrations.Shopee.ShopeeCredentialCheckStatus.Valid, true)]
+    public async Task LinkAsync_Shopee_ShouldTestAffiliateCredentialsBeforeSaving(
+        Ofertio.Business.Integrations.Shopee.ShopeeCredentialCheckStatus status,
+        bool expectSaved)
+    {
+        var user = new UserAccount { Id = 1, Name = "Demo", Email = "demo@tecso.local", PasswordHash = "hash", TenantId = Guid.NewGuid() };
+        var users = new Mock<IUserAccountRepository>();
+        users.Setup(repository => repository.GetByIdAsync(1)).ReturnsAsync(user);
+        var accounts = new Mock<IMarketplaceAccountRepository>();
+        accounts.Setup(repository => repository.GetByShopAsync(It.IsAny<string>(), MarketplaceType.Shopee))
+            .ReturnsAsync((MarketplaceAccount?)null);
+        MarketplaceAccount? savedAccount = null;
+        accounts.Setup(repository => repository.UpsertAsync(It.IsAny<MarketplaceAccount>()))
+            .Callback<MarketplaceAccount>(account => savedAccount = account)
+            .Returns(Task.CompletedTask);
+        var stores = new Mock<IIntegracaoLojaRepository>();
+        stores.Setup(repository => repository.GetByUserShopPlatformAsync(
+                1, It.IsAny<string>(), MarketplaceType.Shopee, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IntegracaoLoja?)null);
+        var validator = new Mock<Ofertio.Business.Integrations.Shopee.IShopeeAffiliateCredentialValidator>();
+        validator.Setup(v => v.CheckAsync("183001", "segredo", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Ofertio.Business.Integrations.Shopee.ShopeeCredentialCheck(status, $"mensagem-{status}"));
+
+        var service = new IntegracaoLojaService(
+            stores.Object,
+            users.Object,
+            accounts.Object,
+            new Mock<IMarketplaceAuthService>().Object,
+            AccountPrep(users),
+            Production(),
+            shopeeCredentialValidator: validator.Object);
+
+        var result = await service.LinkAsync(1, new IntegracaoLojaDto
+        {
+            PlatformType = MarketplaceType.Shopee,
+            FriendlyName = "Loja Shopee",
+            AffiliateAppId = "183001",
+            AffiliateSecret = "segredo"
+        });
+
+        Assert.Equal(expectSaved, result.Status);
+        Assert.Equal(expectSaved, savedAccount is not null);
+        if (status != Ofertio.Business.Integrations.Shopee.ShopeeCredentialCheckStatus.Valid)
+        {
+            Assert.Contains($"mensagem-{status}", result.Descricao);
+        }
+    }
+
     [Fact]
     public async Task LinkAsync_ShouldPersistMercadoLivreAccount_WithFriendlyNameAndMattToolId()
     {

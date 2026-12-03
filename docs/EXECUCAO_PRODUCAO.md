@@ -138,7 +138,7 @@ curl -s -o /dev/null -w 'webhook-shopee:%{http_code}\n' -X POST https://ofertio.
 - O webhook sem assinatura responde `401`: a rota está no ar e recusa push falso.
 - O console da Shopee (open.shopee.com → app → Push Mechanism) tem a URL `https://ofertio.com.br/api/webhooks/shopee`, e o cofre do Master da produção tem o Partner ID e a Partner Key de **produção** (os de teste ficam só na homologação).
 
-Migrations: a última aplicada na produção continua `20261119225813_AddMenuItemKindAndComponents`. As entregas da Shopee (02/12/2026) não criaram migration.
+Migrations: a última aplicada na produção é `20261119225813_AddMenuItemKindAndComponents`. A fase 5 da Shopee (venda por link, 02/12/2026) criou `20261202214144_AddAffiliateConversions` (só a tabela `AffiliateConversions` e 3 índices). O script é `scripts/producao/migrations-pendentes-20261119-ate-20261202.sql`; teste-o no banco da homologação (fase 1, item 4) depois que a esteira publicar essa entrega. Depois do deploy, o `ShopeeConversionSyncWorker` (1 h) começa a importar as vendas das contas Shopee com AppId/Secret.
 
 Se um container reiniciar, leia `docker logs <nome> --tail 80` antes de alterar outra coisa. Se o login Google devolver 500, leia o log da API no horário do `POST /api/auth/tiktok/login`.
 

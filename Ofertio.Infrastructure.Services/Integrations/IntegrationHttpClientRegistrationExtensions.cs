@@ -31,6 +31,13 @@ public static class IntegrationHttpClientRegistrationExtensions
         services.AddTransient<IOptions<ShopeeIntegrationOptions>>(sp =>
             Options.Create(sp.GetRequiredService<IOptionsMonitor<ShopeeIntegrationOptions>>().CurrentValue));
 
+        services.AddHttpClient<IShopeeAffiliateCredentialValidator, ShopeeAffiliateCredentialValidator>((sp, client) =>
+        {
+            var options = sp.GetRequiredService<IOptions<ShopeeIntegrationOptions>>().Value;
+            client.BaseAddress = new Uri(options.AffiliateApiBaseUrl.TrimEnd('/') + "/");
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
+
         var resilience = configuration
             .GetSection(IntegrationResilienceOptions.SectionName)
             .Get<IntegrationResilienceOptions>() ?? new IntegrationResilienceOptions();

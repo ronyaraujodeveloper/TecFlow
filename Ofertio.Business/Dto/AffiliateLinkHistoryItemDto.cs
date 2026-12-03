@@ -32,6 +32,18 @@ public class AffiliateLinkHistoryItemDto
 
     public int ClickCount { get; set; }
 
+    /// <summary>Pedidos não cancelados atribuídos ao link (relatório oficial do marketplace).</summary>
+    public int SalesCount { get; set; }
+
+    /// <summary>Comissão prevista dos pedidos não cancelados.</summary>
+    public decimal CommissionTotal { get; set; }
+
+    /// <summary>Parte da comissão já confirmada (pedido concluído).</summary>
+    public decimal CommissionConfirmed { get; set; }
+
+    public string FormattedCommissionTotal =>
+        Ofertio.Business.Service.LinkStrategies.ProductMetadataHtmlParser.FormatBrl(CommissionTotal);
+
     public Guid LinkGroupId { get; set; }
 
     public string? Source { get; set; }
@@ -77,7 +89,10 @@ public class ShortAffiliateLinkDto : AffiliateLinkHistoryItemDto
             IsFromTelegramBot = item.IsFromTelegramBot,
             Accounts = item.Accounts ?? [],
             CreatedAt = item.CreatedAt,
-            ClickCount = item.ClickCount
+            ClickCount = item.ClickCount,
+            SalesCount = item.SalesCount,
+            CommissionTotal = item.CommissionTotal,
+            CommissionConfirmed = item.CommissionConfirmed
         };
     }
 }

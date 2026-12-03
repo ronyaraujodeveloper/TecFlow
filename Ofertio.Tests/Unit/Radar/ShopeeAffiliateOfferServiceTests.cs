@@ -5,6 +5,35 @@ namespace Ofertio.Tests.Unit.Radar;
 
 public class ShopeeAffiliateOfferServiceTests
 {
+    [Theory]
+    [InlineData("mais_vendidos", null, 2)]
+    [InlineData("maior_comissao", null, 5)]
+    [InlineData("menor_preco", null, 4)]
+    [InlineData("relevancia", true, 2)]
+    [InlineData("relevancia", null, null)]
+    [InlineData(null, false, null)]
+    public void ShopeeSortType_ShouldMapRadarSort(string? sortBy, bool? bestSellersOnly, int? expected) =>
+        Assert.Equal(expected, Ofertio.Business.Service.Radar.OfficialCatalogSearchRules.ShopeeSortType(sortBy, bestSellersOnly));
+
+    [Theory]
+    [InlineData(0, 20, 1)]
+    [InlineData(20, 20, 2)]
+    [InlineData(40, 20, 3)]
+    public void ShopeePage_ShouldFollowLoadMoreOffset(int offset, int limit, int expected) =>
+        Assert.Equal(expected, Ofertio.Business.Service.Radar.OfficialCatalogSearchRules.ShopeePage(offset, limit));
+
+    [Fact]
+    public void BuildSearchQuery_ShouldSendPageSortAndEscapedKeyword()
+    {
+        var gql = ShopeeAffiliateOfferService.BuildSearchQuery("fone \"bt\"", 20, 3, 5);
+
+        Assert.Contains("keyword: \"fone \\\"bt\\\"\"", gql);
+        Assert.Contains("page: 3", gql);
+        Assert.Contains("limit: 20", gql);
+        Assert.Contains("sortType: 5", gql);
+        Assert.DoesNotContain("sortType", ShopeeAffiliateOfferService.BuildSearchQuery("fone", 20, 1, null));
+    }
+
     [Fact]
     public void ParseSearch_ShouldMapCommissionSalesRatingDiscountAndShopType()
     {

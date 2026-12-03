@@ -7,6 +7,5 @@ public static class IntegrationHttpClientNames
     public const string Shopee = "Ofertio.Integrations.Shopee";
     public const string UrlExpansion = "Ofertio.UrlExpansion";
     public const string UrlExpansionFollow = "Ofertio.UrlExpansion.Follow";
-    public const string UrlResolver = "Ofertio.UrlResolver";
     public const string ProductMetadata = "Ofertio.ProductMetadata";
 }

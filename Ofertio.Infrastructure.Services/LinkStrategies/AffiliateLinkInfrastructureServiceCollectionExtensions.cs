@@ -25,10 +25,6 @@ public static class AffiliateLinkInfrastructureServiceCollectionExtensions
             .ConfigurePrimaryHttpMessageHandler(() => PublicNetworkHttpHandler.Create())
             .ConfigureHttpClient(ConfigureExpansionClient);
 
-        services.AddHttpClient(IntegrationHttpClientNames.UrlResolver)
-            .ConfigurePrimaryHttpMessageHandler(() => PublicNetworkHttpHandler.Create())
-            .ConfigureHttpClient(ConfigureExpansionClient);
-
         services.AddHttpClient(IntegrationHttpClientNames.ProductMetadata)
             .ConfigurePrimaryHttpMessageHandler(ProductMetadataService.CreateShopeeCookieHandler)
             .ConfigureHttpClient(ConfigureAntiBotBrowserClient);

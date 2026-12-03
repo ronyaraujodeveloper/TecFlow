@@ -90,6 +90,26 @@ public class UrlExpansionServiceTests
         Assert.NotNull(follow.ConnectCallback);
     }
 
+    [Theory]
+    [InlineData(IntegrationHttpClientNames.UrlExpansion)]
+    [InlineData(IntegrationHttpClientNames.UrlExpansionFollow)]
+    public void ExpansionClients_ShouldSendBrowserHeaders(string clientName)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddAffiliateLinkInfrastructureServices();
+        using var provider = services.BuildServiceProvider();
+
+        using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(clientName);
+        var headers = client.DefaultRequestHeaders;
+
+        Assert.Contains("iPhone", headers.UserAgent.ToString(), StringComparison.Ordinal);
+        Assert.Contains("text/html", headers.Accept.ToString(), StringComparison.Ordinal);
+        Assert.Contains("pt-BR", headers.AcceptLanguage.ToString(), StringComparison.Ordinal);
+        Assert.Equal(["1"], headers.GetValues("Upgrade-Insecure-Requests"));
+        Assert.Equal(TimeSpan.FromSeconds(15), client.Timeout);
+    }
+
     private static SocketsHttpHandler GetPrimaryHandler(HttpMessageHandler handler)
     {
         while (handler is DelegatingHandler delegating)

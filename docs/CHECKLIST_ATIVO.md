@@ -75,7 +75,6 @@ Fases 1 a 9 concluídas no [histórico](./HISTORICO_FASES_CONCLUIDAS.md). O plan
 - [x] **E-mail em produção:** seção E-mail do Cofre preenchida na VPS e "Enviar e-mail de teste" confirmado pelo usuário em homologação e produção (23/11/2026).
 - [x] **Senhas do Gmail expostas no chat:** senha de app nova gerada e colada no Cofre (23/11/2026), envio confirmado no log.
 - [ ] **"Fale conosco" (Cloudflare):** desligar **Email Address Obfuscation** (Scrape Shield) e purgar o cache. Ligado, ele troca o `mailto:` por `/cdn-cgi/l/email-protection` e o clique cai na página de bloqueio.
-- [ ] **CEP automático:** preencher rua, bairro, cidade e UF pelo ViaCEP em `/meus-dados`.
 - [ ] **Gestão da assinatura:** troca de plano com pró-rata, cancelamento e histórico de pedidos em Meu plano.
 
 ## 🎁 Teste grátis e página inicial (`TrialPlan`, `LandingPage`)

@@ -2,6 +2,7 @@
 using Ofertio.Business.Service.Billing;
 using Ofertio.Business.Service.Master;
 using Ofertio.Core.Entities;
+using Ofertio.Util.Address;
 
 namespace Ofertio.Tests.Unit.Billing;
 
@@ -103,6 +104,55 @@ public class UserProfileRulesTests
     public void FormatDocument_ShouldMaskCpfAndCnpj(string? document, string? expected)
     {
         Assert.Equal(expected, UserProfileRules.FormatDocument(document));
+    }
+
+    private static CepResultDto CepAddress(string street, string neighborhood, string state) => new()
+    {
+        ZipCode = "20040-020",
+        Street = street,
+        Neighborhood = neighborhood,
+        City = "Rio de Janeiro",
+        State = state
+    };
+
+    [Fact]
+    public void ApplyCepAddress_ShouldFillAddressKeepNumberAndComplementAndClearCityOnNewState()
+    {
+        var profile = CompleteIndividual();
+        profile.Complement = "Sala 2";
+        profile.CityName = "São Paulo";
+
+        UserProfileRules.ApplyCepAddress(profile, CepAddress("Rua da Assembleia", "Centro", "rj"));
+
+        Assert.Equal("Rua da Assembleia", profile.Street);
+        Assert.Equal("Centro", profile.District);
+        Assert.Equal("RJ", profile.State);
+        Assert.Null(profile.CityId);
+        Assert.Null(profile.CityName);
+        Assert.Equal("1000", profile.Number);
+        Assert.Equal("Sala 2", profile.Complement);
+    }
+
+    [Fact]
+    public void ApplyCepAddress_ShouldKeepTypedValuesWhenViaCepReturnsThemEmpty()
+    {
+        var profile = CompleteIndividual();
+
+        UserProfileRules.ApplyCepAddress(profile, CepAddress(string.Empty, " ", "SP"));
+
+        Assert.Equal("Avenida Paulista", profile.Street);
+        Assert.Equal("Bela Vista", profile.District);
+        Assert.Equal(3550308, profile.CityId);
+    }
+
+    [Theory]
+    [InlineData("sao paulo", "São Paulo")]
+    [InlineData("SÃO PAULO", "São Paulo")]
+    [InlineData("Campinas", null)]
+    [InlineData("", null)]
+    public void MatchCityName_ShouldIgnoreAccentsAndCase(string city, string? expected)
+    {
+        Assert.Equal(expected, UserProfileRules.MatchCityName(["Santos", "São Paulo"], city));
     }
 }
 

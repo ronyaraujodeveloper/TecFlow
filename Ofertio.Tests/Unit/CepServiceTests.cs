@@ -99,6 +99,19 @@ public class CepServiceTests
         Assert.Null(result);
     }
 
+    [Fact]
+    public async Task SearchCepAsync_ReturnsNull_WhenViaCepAnswersHtml()
+    {
+        var service = CreateService(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("<html>manutenção</html>", System.Text.Encoding.UTF8, "text/html")
+        });
+
+        var result = await service.SearchCepAsync("01310-100");
+
+        Assert.Null(result);
+    }
+
     private static CepService CreateService(Func<HttpRequestMessage, HttpResponseMessage> responder)
     {
         var handler = new DelegatingHandlerStub(responder);

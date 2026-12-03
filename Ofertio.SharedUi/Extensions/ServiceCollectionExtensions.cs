@@ -18,6 +18,7 @@ using Ofertio.SharedUi.Services.Legal;
 using Ofertio.SharedUi.Services.LinkGenerator;
 using Ofertio.SharedUi.Services.Radar;
 using Ofertio.SharedUi.Services.Time;
+using Ofertio.Util.Address;
 
 namespace Ofertio.SharedUi.Extensions;
 
@@ -67,6 +68,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAccountSecurityApiService, AccountSecurityApiService>();
         services.AddScoped<IUserClock, UserClock>();
         services.AddScoped<IMyAccountApiService, MyAccountApiService>();
+        services.AddOfertioCepService();
         services.AddScoped<IIntegracaoLojaApiService, IntegracaoLojaApiService>();
         services.AddScoped<IMarketplaceOAuthConnectService, MarketplaceOAuthConnectService>();
         services.AddScoped<IAffiliateLinkApiService, AffiliateLinkApiService>();

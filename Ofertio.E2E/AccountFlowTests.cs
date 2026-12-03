@@ -147,6 +147,31 @@ public class AccountFlowTests
     }
 
     [RequiresE2EFact]
+    public async Task Profile_FillsAddressFromCepWithoutTouchingNumberOrSaving()
+    {
+        await using var session = await OpenSignedInAsync();
+        await session.ExpectHeadingAsync("/meus-dados", "Meus dados");
+        var page = session.Page;
+        await page.Locator("#profile-cep").WaitForAsync();
+        var number = await page.Locator("#profile-number").InputValueAsync();
+        var complement = await page.Locator("#profile-complement").InputValueAsync();
+
+        await PortalSession.FillAndCommitAsync(page.Locator("#profile-cep"), AccountPilot.PaulistaCep);
+        await Assertions.Expect(page.Locator("#profile-street")).ToHaveValueAsync(new System.Text.RegularExpressions.Regex("Paulista"), new LocatorAssertionsToHaveValueOptions { Timeout = 15_000 });
+        await Assertions.Expect(page.Locator("#profile-district")).ToHaveValueAsync("Bela Vista");
+        await Assertions.Expect(page.Locator("#profile-state")).ToHaveValueAsync("SP");
+        await Assertions.Expect(page.Locator("#profile-city")).ToContainTextAsync("São Paulo", new LocatorAssertionsToContainTextOptions { Timeout = 15_000 });
+        await Assertions.Expect(page.Locator("#profile-number")).ToHaveValueAsync(number);
+        await Assertions.Expect(page.Locator("#profile-complement")).ToHaveValueAsync(complement);
+
+        // CEP inexistente: aviso discreto e os campos continuam editáveis.
+        await PortalSession.FillAndCommitAsync(page.Locator("#profile-cep"), AccountPilot.UnknownCep);
+        await Assertions.Expect(page.Locator("#profile-cep-hint")).ToContainTextAsync("Preencha o endereço manualmente", new LocatorAssertionsToContainTextOptions { Timeout = 15_000 });
+        await Assertions.Expect(page.Locator("#profile-street")).ToBeEditableAsync();
+        await Assertions.Expect(page.GetByText("Dados cadastrais salvos.")).ToHaveCountAsync(0);
+    }
+
+    [RequiresE2EFact]
     public async Task Password_StaysUntouchedWhenTheConfirmationDoesNotMatch()
     {
         await using var session = await OpenSignedInAsync();

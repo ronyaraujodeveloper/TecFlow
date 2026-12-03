@@ -1794,3 +1794,9 @@ O serviço de escuta do UserBot (`WTelegramClient`) requer acesso de leitura/esc
 - [x] **Falha:** CEP inexistente, ViaCEP fora do ar, tempo esgotado ou resposta HTML não quebram a tela: aparece o aviso discreto `#profile-cep-hint` e a pessoa preenche à mão.
 - [x] **Regras:** `UserProfileRules.ApplyCepAddress` (troca de UF limpa a cidade) e `UserProfileRules.MatchCityName` (cidade do ViaCEP na lista da UF, sem acento e caixa).
 - [x] **Testes:** `UserProfileRulesTests` (preenche sem tocar número/complemento, mantém valores com retorno vazio, casamento de cidade) e `CepServiceTests` (resposta HTML). E2E: `Profile_FillsAddressFromCepWithoutTouchingNumberOrSaving`.
+
+## 🔗 Tag de comissão dos disparos com link rastreado
+
+- [x] **Problema:** a tag `[LINK_COMISSAO]` dos disparos (WhatsApp e Telegram) usava a URL direta de afiliado (`AffiliateUrl`) do link mais recente, então o clique nunca entrava no painel.
+- [x] **Correção:** `BroadcastCommissionLink.LoadAsync` monta o link curto (`{base}/{loja}/{código}`) com `WhatsAppBroadcastRules.ResolveCommissionLink`; o disparo depois aplica `/w/…?g=` ou `/t/…?g=` como nos outros links. A URL direta fica só como reserva (sem encurtador configurado ou sem código).
+- [x] **Testes:** `BroadcastCommissionLinkTests` (regra, troca da tag pelo link do canal com a chave do grupo e consulta InMemory: link mais recente, ativo e do dono, com o nome da loja).

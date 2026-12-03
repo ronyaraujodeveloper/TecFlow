@@ -97,7 +97,6 @@ Fases 1 a 9 concluídas no [histórico](./HISTORICO_FASES_CONCLUIDAS.md). O plan
 - [ ] **Painel (`/dashboard`):** validar no navegador, desktop e celular: barra de período, indicadores com variação, gráfico por origem, Top 10, detalhe do produto (`/painel/produto/{id}`), grupos e mapa de calor. A antiga tela de campanhas e métricas passou para `/campanhas` e `/metricas`.
 - [ ] **Gerador de Links:** conferir o menu "Copiar para" (WhatsApp, Telegram, E-mail, Instagram, Outro) e que os botões de WhatsApp/Telegram já usam `/w/` e `/t/`.
 - [ ] **Página pública:** converter um link em `/p/{slug}` e conferir que o link devolvido sai como `/p/{loja}/{código}` e que o clique entra como "Página pública".
-- [ ] **Limite conhecido:** a tag `{COMMISSION}` dos disparos usa a URL direta de afiliado (`AffiliateUrl`), não o link curto, então esse link nunca é rastreado.
 - [ ] **Robôs de prévia:** abrir `/w/…` com User-Agent `WhatsApp/2.23` e conferir que redireciona, mas não entra nos cliques (aparece em "aberturas automáticas").
 - [ ] **Pendentes do plano:** saúde dos grupos (tabela `GroupDispatchLog`: cliques por envio, tendência e alerta de grupo esfriando), visita à página pública no funil, limite de histórico por plano, "mais vendidos" quando houver importação de vendas.
 

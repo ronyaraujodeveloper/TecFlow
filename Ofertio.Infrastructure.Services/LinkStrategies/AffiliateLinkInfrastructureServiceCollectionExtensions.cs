@@ -4,6 +4,7 @@ using Ofertio.Business.Integrations.Common;
 using Ofertio.Business.Integrations.Shopee;
 using Ofertio.Business.Integrations.TikTokShop;
 using Ofertio.Business.Interfaces.Services;
+using Ofertio.Infrastructure.Services.Integrations.Common;
 using Ofertio.Infrastructure.Services.Service.ExternalServices;
 
 namespace Ofertio.Infrastructure.Services.LinkStrategies;
@@ -12,28 +13,18 @@ public static class AffiliateLinkInfrastructureServiceCollectionExtensions
 {
     public static IServiceCollection AddAffiliateLinkInfrastructureServices(this IServiceCollection services)
     {
+        // Estes clientes abrem URLs informadas por usuários (inclusive na página pública anônima):
+        // o handler só conecta em IPs da internet pública, nunca na rede interna (SSRF).
         services.AddHttpClient(IntegrationHttpClientNames.UrlExpansion)
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
-            {
-                AllowAutoRedirect = true,
-                MaxAutomaticRedirections = 10
-            })
+            .ConfigurePrimaryHttpMessageHandler(() => PublicNetworkHttpHandler.Create())
             .ConfigureHttpClient(ConfigureExpansionClient);
 
         services.AddHttpClient(IntegrationHttpClientNames.UrlExpansionFollow)
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
-            {
-                AllowAutoRedirect = true,
-                MaxAutomaticRedirections = 10
-            })
+            .ConfigurePrimaryHttpMessageHandler(() => PublicNetworkHttpHandler.Create())
             .ConfigureHttpClient(ConfigureExpansionClient);
 
         services.AddHttpClient(IntegrationHttpClientNames.UrlResolver)
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
-            {
-                AllowAutoRedirect = true,
-                MaxAutomaticRedirections = 10
-            })
+            .ConfigurePrimaryHttpMessageHandler(() => PublicNetworkHttpHandler.Create())
             .ConfigureHttpClient(ConfigureExpansionClient);
 
         services.AddHttpClient(IntegrationHttpClientNames.ProductMetadata)

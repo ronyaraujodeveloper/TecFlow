@@ -372,13 +372,11 @@ public sealed class WhatsAppBroadcastService : IWhatsAppBroadcastService
             }
 
             IntegrationOwnershipGuard.EnsureOwner(integration.UserId, campaign.UserId);
-            var commissionLink = await _context.ShortAffiliateLinks
-                .IgnoreQueryFilters()
-                .AsNoTracking()
-                .Where(link => link.UserId == campaign.UserId && link.IsActive)
-                .OrderByDescending(link => link.CreatedAt)
-                .Select(link => link.AffiliateUrl)
-                .FirstOrDefaultAsync(jobToken);
+            var commissionLink = await BroadcastCommissionLink.LoadAsync(
+                _context,
+                campaign.UserId,
+                _shortLinks?.PublicBaseUrl,
+                jobToken);
             var text = campaign.MessageText ?? string.Empty;
             if (text.Contains(WhatsAppBroadcastRules.CommissionTag, StringComparison.OrdinalIgnoreCase))
             {

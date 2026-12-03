@@ -1787,3 +1787,9 @@ O serviço de escuta do UserBot (`WTelegramClient`) requer acesso de leitura/esc
 
 - [x] **Problema (homologação, 28/11/2026):** o UserBot parou de conectar com "This protocol version is not supported". O WTelegram tentava o endereço IPv6 do datacenter (`[2001:b28:f23d:f001::a]:443`), e o container Docker não tem IPv6. O .NET lança `NotSupportedException`, e o WTelegram só tenta outro endereço quando recebe `SocketException`. Provável gatilho: o Telegram passou a sinalizar `force_try_ipv6`. O código e a versão da biblioteca não mudaram.
 - [x] **Correção:** `TelegramTcpHandler` (`client.TcpHandler`) converte a falha de IPv6 em `SocketException(AddressFamilyNotSupported)`, e o WTelegram cai no IPv4 do mesmo DC. Validado em homologação: `Connecting to [IPv6]` → `AddressFamilyNotSupported` → `Connecting to 149.154.175.56:443` → `UserBot MTProto autenticado`.
+
+## 🔗 Tag de comissão dos disparos com link rastreado
+
+- [x] **Problema:** a tag `[LINK_COMISSAO]` dos disparos (WhatsApp e Telegram) usava a URL direta de afiliado (`AffiliateUrl`) do link mais recente, então o clique nunca entrava no painel.
+- [x] **Correção:** `BroadcastCommissionLink.LoadAsync` monta o link curto (`{base}/{loja}/{código}`) com `WhatsAppBroadcastRules.ResolveCommissionLink`; o disparo depois aplica `/w/…?g=` ou `/t/…?g=` como nos outros links. A URL direta fica só como reserva (sem encurtador configurado ou sem código).
+- [x] **Testes:** `BroadcastCommissionLinkTests` (regra, troca da tag pelo link do canal com a chave do grupo e consulta InMemory: link mais recente, ativo e do dono, com o nome da loja).

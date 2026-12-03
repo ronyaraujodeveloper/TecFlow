@@ -277,13 +277,11 @@ public sealed class TelegramBroadcastService : ITelegramBroadcastService
 
         IntegrationOwnershipGuard.EnsureOwner(integration.UserId, campaign.UserId);
 
-        var commissionLink = await _context.ShortAffiliateLinks
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Where(link => link.UserId == campaign.UserId && link.IsActive)
-            .OrderByDescending(link => link.CreatedAt)
-            .Select(link => link.AffiliateUrl)
-            .FirstOrDefaultAsync(cancellationToken);
+        var commissionLink = await BroadcastCommissionLink.LoadAsync(
+            _context,
+            campaign.UserId,
+            _shortLinks?.PublicBaseUrl,
+            cancellationToken);
         var text = TelegramBroadcastRules.ApplyCommissionTag(campaign.MessageText, commissionLink);
         var chatIds = TelegramBroadcastRules.ResolveChatIds(campaign.TargetChatIdsJson, campaign.TargetChatId);
         var interval = TimeSpan.FromSeconds(TelegramBroadcastRules.ClampIntervalSeconds(campaign.IntervalSeconds));

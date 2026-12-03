@@ -117,6 +117,80 @@ public class MarketplaceOrderServiceTests
     }
 
     [Theory]
+    [InlineData("CANCELLED")]
+    [InlineData("IN_CANCEL")]
+    [InlineData("TO_RETURN")]
+    public async Task ProcessWebhookOrderAsync_ShouldRestoreStock_WhenDeductedOrderIsCancelled(string status)
+    {
+        var service = CreateService();
+        var json = "{\"code\":3,\"shop_id\":10,\"data\":{\"ordersn\":\"ORD-C\",\"status\":\"" + status + "\"}}";
+        var existing = new MarketplaceOrder
+        {
+            ExternalOrderId = "ORD-C",
+            ShopId = "10",
+            MarketplaceType = MarketplaceType.Shopee,
+            Status = "READY_TO_SHIP",
+            StockDeducted = true,
+            Lines = [new MarketplaceOrderLine { SkuCode = "SKU-1", Quantity = 2 }]
+        };
+        _orderRepository.Setup(r => r.GetByExternalIdAsync("ORD-C", "10", MarketplaceType.Shopee)).ReturnsAsync(existing);
+        _stockService
+            .Setup(s => s.RestoreLocalStockAsync("10", "SKU-1", 2, MarketplaceType.Shopee, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(12);
+
+        var result = await service.ProcessWebhookOrderAsync(json, MarketplaceType.Shopee);
+
+        Assert.True(result.Status);
+        Assert.Equal(1, result.LinesProcessed);
+        Assert.False(existing.StockDeducted);
+        Assert.Equal(status, existing.Status);
+        _stockService.Verify(s => s.UpdatePlatformStockAsync("10", "SKU-1", 12, MarketplaceType.Shopee, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ProcessWebhookOrderAsync_ShouldNotRestoreTwice_WhenCancelledAgain()
+    {
+        var service = CreateService();
+        var existing = new MarketplaceOrder
+        {
+            ExternalOrderId = "ORD-C",
+            ShopId = "10",
+            MarketplaceType = MarketplaceType.Shopee,
+            Status = "IN_CANCEL",
+            StockDeducted = false,
+            Lines = [new MarketplaceOrderLine { SkuCode = "SKU-1", Quantity = 2 }]
+        };
+        _orderRepository.Setup(r => r.GetByExternalIdAsync("ORD-C", "10", MarketplaceType.Shopee)).ReturnsAsync(existing);
+
+        var result = await service.ProcessWebhookOrderAsync(
+            """{"code":3,"shop_id":10,"data":{"ordersn":"ORD-C","status":"CANCELLED"}}""", MarketplaceType.Shopee);
+
+        Assert.True(result.Status);
+        _stockService.Verify(s => s.RestoreLocalStockAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<MarketplaceType>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("111-222", "CAMISA-P", true, 111, 222)]
+    [InlineData("111", "111-333", true, 111, 333)]
+    [InlineData("111", "ABC-123", true, 111, 0)]
+    [InlineData("111", "CAMISA-P", true, 111, 0)]
+    [InlineData("abc", "x", false, 0, 0)]
+    public void TryResolveShopeeItemAndModel_ShouldNotGuessModelFromSellerSku(
+        string external, string sku, bool ok, long item, long model)
+    {
+        Assert.Equal(ok, MarketplaceStockService.TryResolveShopeeItemAndModel(external, sku, out var itemId, out var modelId));
+        Assert.Equal(item, itemId);
+        Assert.Equal(model, modelId);
+    }
+
+    [Theory]
+    [InlineData("""{"error":"","message":"","response":{"success_list":[{"model_id":1}],"failure_list":[]}}""", null)]
+    [InlineData("""{"error":"error_param","message":"invalid model"}""", "error_param: invalid model")]
+    [InlineData("""{"error":"","response":{"failure_list":[{"model_id":1,"failed_reason":"model not exist"}]}}""", "model not exist")]
+    public void ReadShopeeStockFailure_ShouldDetectErrorsReturnedWith200(string json, string? expected) =>
+        Assert.Equal(expected, MarketplaceStockService.ReadShopeeStockFailure(json));
+
+    [Theory]
     [InlineData(2)]
     [InlineData(12)]
     public async Task ProcessWebhookOrderAsync_ShouldDeactivateShop_OnAuthorizationPush(int code)

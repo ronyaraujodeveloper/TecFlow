@@ -1,49 +1,24 @@
-﻿using System.Globalization;
-using System.Net.Http.Json;
-using System.Text.Json;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
+﻿using Microsoft.Extensions.Logging;
 using Ofertio.Business.Dto;
-using Ofertio.Business.Integrations.Auth;
-using Ofertio.Business.Integrations.Shopee;
-using Ofertio.Business.Integrations.Shopee.Payloads;
-using Ofertio.Business.Interfaces.Repositories;
 using Ofertio.Business.Interfaces.Services;
-using Ofertio.Core.Entities;
-using Ofertio.Core.Enums;
 using Ofertio.Database.Entity;
 using Ofertio.Infrastructure.Services.LinkStrategies;
 
 namespace Ofertio.Infrastructure.Services.Service.ExternalServices;
 
 /// <summary>
-/// Fallback oficial da Shopee Open API (get_item_base_info) quando o scrape/URL falha.
-/// Usa AppKey/AppSecret persistidos em MarketplaceAccounts ou nas opções da integração.
+/// Reserva oficial de nome/preço/imagem quando o scrape da página falha: <c>productOfferV2</c> da Affiliate Open API,
+/// que vale para produto de qualquer loja (o antigo get_item_base_info da Partner API só via itens da própria loja).
+/// Usa a credencial de afiliado do dono da loja e, sem ela, a global do cofre.
 /// </summary>
 public sealed class ShopeeService : IShopeeService
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true
-    };
-
-    private readonly IShopeeIntegrationClient _shopeeClient;
-    private readonly IMarketplaceSignatureService _signatureService;
-    private readonly IMarketplaceAccountRepository _accountRepository;
-    private readonly ShopeeIntegrationOptions _options;
+    private readonly IShopeeAffiliateOfferService _offerService;
     private readonly ILogger<ShopeeService> _logger;
 
-    public ShopeeService(
-        IShopeeIntegrationClient shopeeClient,
-        IMarketplaceSignatureService signatureService,
-        IMarketplaceAccountRepository accountRepository,
-        IOptions<ShopeeIntegrationOptions> options,
-        ILogger<ShopeeService> logger)
+    public ShopeeService(IShopeeAffiliateOfferService offerService, ILogger<ShopeeService> logger)
     {
-        _shopeeClient = shopeeClient;
-        _signatureService = signatureService;
-        _accountRepository = accountRepository;
-        _options = options.Value;
+        _offerService = offerService;
         _logger = logger;
     }
 
@@ -52,130 +27,29 @@ public sealed class ShopeeService : IShopeeService
         IntegracaoLoja store,
         CancellationToken cancellationToken = default)
     {
-        if (!ProductMetadataService.TryParseShopeeItemIds(productUrl, out var shopId, out var itemId)
-            || !long.TryParse(itemId, NumberStyles.Integer, CultureInfo.InvariantCulture, out var itemIdValue))
+        if (!ProductMetadataService.TryParseShopeeItemIds(productUrl, out var shopId, out var itemId))
         {
             return null;
         }
 
-        var accessToken = store.AccessToken?.Trim();
-        MarketplaceAccount? account = null;
-        if (!string.IsNullOrWhiteSpace(store.ShopId))
+        var offer = await _offerService.GetProductOfferAsync(store.UserId, shopId, itemId, cancellationToken);
+        if (offer is null)
         {
-            account = await _accountRepository.GetByShopAsync(store.ShopId, MarketplaceType.Shopee);
-        }
-
-        if (string.IsNullOrWhiteSpace(accessToken))
-        {
-            accessToken = account?.AccessToken?.Trim();
-        }
-
-        var resolvedShopId = FirstNonEmpty(store.ShopId, shopId, account?.ShopId);
-        if (string.IsNullOrWhiteSpace(resolvedShopId) || string.IsNullOrWhiteSpace(accessToken))
-        {
-            _logger.LogInformation(
-                "Shopee Open API ignorada: loja sem ShopId/AccessToken. StoreId={StoreId}",
-                store.Id);
+            _logger.LogInformation("productOfferV2 sem dados para Shop={ShopId} Item={ItemId}.", shopId, itemId);
             return null;
         }
 
-        var (partnerId, partnerKey) = ResolvePartnerCredentials();
-        if (string.IsNullOrWhiteSpace(partnerId) || string.IsNullOrWhiteSpace(partnerKey))
+        var name = ProductMetadataService.NormalizePersistedProductName(offer.ProductName);
+        if (name is null && offer.Price is not > 0 && string.IsNullOrWhiteSpace(offer.ImageUrl))
         {
-            _logger.LogInformation(
-                "Shopee Open API ignorada: AppKey/AppSecret ausentes. StoreId={StoreId}",
-                store.Id);
             return null;
         }
 
-        try
+        return new ProductMetadataDto
         {
-            var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            var apiPath = NormalizePath(_options.GetItemBaseInfoPath);
-            var sign = _signatureService.GenerateShopeeSign(
-                partnerId,
-                partnerKey,
-                apiPath,
-                timestamp,
-                accessToken,
-                resolvedShopId);
-
-            var relative = $"{_options.GetItemBaseInfoPath.TrimStart('/')}?partner_id={Uri.EscapeDataString(partnerId)}"
-                + $"&timestamp={timestamp}&sign={Uri.EscapeDataString(sign)}"
-                + $"&access_token={Uri.EscapeDataString(accessToken)}"
-                + $"&shop_id={Uri.EscapeDataString(resolvedShopId)}"
-                + $"&item_id_list={itemIdValue}";
-
-            using var response = await _shopeeClient.GetAsync(relative, cancellationToken);
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogInformation(
-                    "Shopee Open API recusou get_item_base_info. Status={Status} ItemId={ItemId}",
-                    (int)response.StatusCode,
-                    itemIdValue);
-                return null;
-            }
-
-            var payload = await response.Content.ReadFromJsonAsync<ShopeeProductApiEnvelope<ShopeeGetItemBaseInfoResponsePayload>>(
-                JsonOptions,
-                cancellationToken);
-            var item = payload?.Response?.ItemList?.FirstOrDefault();
-            if (item is null)
-            {
-                return null;
-            }
-
-            var name = ProductMetadataService.NormalizePersistedProductName(item.ItemName);
-            var price = item.PriceInfo?.FirstOrDefault()?.CurrentPrice;
-            var image = item.Image?.ImageUrlList?.FirstOrDefault();
-            if (name is null && price is not > 0 && string.IsNullOrWhiteSpace(image))
-            {
-                return null;
-            }
-
-            return new ProductMetadataDto
-            {
-                ProductName = name,
-                ProductPrice = price is > 0 ? decimal.Round(price.Value, 2, MidpointRounding.AwayFromZero) : null,
-                ProductImageUrl = image
-            };
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Falha no fallback Shopee Open API. Url={Url}", productUrl);
-            return null;
-        }
-    }
-
-    private (string PartnerId, string PartnerKey) ResolvePartnerCredentials()
-    {
-        // Partner API: só PartnerId/PartnerKey do app Ofertio. AppKey/AppSecret da conta são da Open API de afiliados.
-        return (_options.PartnerId?.Trim() ?? string.Empty, _options.PartnerKey?.Trim() ?? string.Empty);
-    }
-
-    private static string NormalizePath(string relativePath)
-    {
-        var trimmed = relativePath.Trim();
-        if (!trimmed.StartsWith('/'))
-        {
-            trimmed = "/" + trimmed.TrimStart('/');
-        }
-
-        return trimmed.StartsWith("/api/", StringComparison.OrdinalIgnoreCase)
-            ? trimmed
-            : "/api/v2/" + trimmed.TrimStart('/');
-    }
-
-    private static string? FirstNonEmpty(params string?[] values)
-    {
-        foreach (var value in values)
-        {
-            if (!string.IsNullOrWhiteSpace(value))
-            {
-                return value.Trim();
-            }
-        }
-
-        return null;
+            ProductName = name,
+            ProductPrice = offer.Price is > 0 ? decimal.Round(offer.Price.Value, 2, MidpointRounding.AwayFromZero) : null,
+            ProductImageUrl = offer.ImageUrl
+        };
     }
 }

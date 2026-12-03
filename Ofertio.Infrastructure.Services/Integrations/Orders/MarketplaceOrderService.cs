@@ -225,17 +225,27 @@ public class MarketplaceOrderService : IMarketplaceOrderService
         var statusChanged = !string.IsNullOrWhiteSpace(status)
                             && !string.Equals(existing.Status, status, StringComparison.OrdinalIgnoreCase);
 
+        // Cancelado/devolvido depois da baixa: devolve ao estoque. StockDeducted=false impede devolver duas vezes
+        // e, se o cancelamento for recusado e o pedido voltar a um status elegível, a baixa acontece de novo.
+        if (existing.StockDeducted && statusChanged && IsCancellation(status))
+        {
+            var restored = await RestoreLinesAsync(existing, cancellationToken);
+            existing.Status = status;
+            existing.StockDeducted = false;
+            await _orderRepository.UpdateAsync(existing);
+            return new MarketplaceOrderResult
+            {
+                Status = true,
+                Descricao = $"Pedido {status}: estoque devolvido em {restored} linha(s).",
+                ExternalOrderId = existing.ExternalOrderId,
+                LinesProcessed = restored
+            };
+        }
+
         if (existing.StockDeducted || !ShouldDeductStock(existing.MarketplaceType, status))
         {
             if (statusChanged)
             {
-                if (existing.StockDeducted && IsCancellation(status))
-                {
-                    _logger.LogWarning(
-                        "Pedido {OrderId} cancelado depois da baixa de estoque; revise o estoque manualmente.",
-                        existing.ExternalOrderId);
-                }
-
                 existing.Status = status;
                 await _orderRepository.UpdateAsync(existing);
             }
@@ -262,6 +272,29 @@ public class MarketplaceOrderService : IMarketplaceOrderService
             ExternalOrderId = existing.ExternalOrderId,
             LinesProcessed = linesProcessed
         };
+    }
+
+    private async Task<int> RestoreLinesAsync(MarketplaceOrder order, CancellationToken cancellationToken)
+    {
+        var restored = 0;
+        foreach (var line in order.Lines)
+        {
+            if (line.Quantity <= 0 || string.IsNullOrWhiteSpace(line.SkuCode))
+            {
+                continue;
+            }
+
+            var newStock = await _stockService.RestoreLocalStockAsync(
+                order.ShopId, line.SkuCode, line.Quantity, order.MarketplaceType, cancellationToken);
+            if (newStock.HasValue)
+            {
+                restored++;
+                await _stockService.UpdatePlatformStockAsync(
+                    order.ShopId, line.SkuCode, newStock.Value, order.MarketplaceType, cancellationToken);
+            }
+        }
+
+        return restored;
     }
 
     private static bool IsCancellation(string status) =>

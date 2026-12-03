@@ -54,6 +54,7 @@ public class AppDbContext : DbContext
     public DbSet<InventoryMovement> InventoryMovements { get; set; } = null!;
     public DbSet<IntegracaoLoja> IntegracaoLojas { get; set; } = null!;
     public DbSet<ShortAffiliateLink> ShortAffiliateLinks { get; set; } = null!;
+    public DbSet<AffiliateConversion> AffiliateConversions { get; set; } = null!;
     public DbSet<ShortAffiliateLinkAccount> ShortAffiliateLinkAccounts { get; set; } = null!;
     public DbSet<LinkClickLog> LinkClickLogs { get; set; } = null!;
     public DbSet<PublicConverterPage> PublicConverterPages { get; set; } = null!;
@@ -389,6 +390,20 @@ public class AppDbContext : DbContext
                 .WithOne(account => account.AffiliateLink)
                 .HasForeignKey(account => account.ShortAffiliateLinkId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AffiliateConversion>(entity =>
+        {
+            entity.ToTable("AffiliateConversions");
+            entity.HasIndex(c => new { c.MarketplaceType, c.MarketplaceAccountId, c.ConversionId, c.OrderId }).IsUnique();
+            entity.HasIndex(c => c.LinkGroupId);
+            entity.HasIndex(c => new { c.UserId, c.PurchaseTimeUtc });
+            entity.Property(c => c.ConversionId).HasMaxLength(64);
+            entity.Property(c => c.OrderId).HasMaxLength(64);
+            entity.Property(c => c.OrderStatus).HasMaxLength(32);
+            entity.Property(c => c.UtmContent).HasMaxLength(256);
+            entity.Property(c => c.OrderAmount).HasPrecision(18, 2);
+            entity.Property(c => c.Commission).HasPrecision(18, 2);
         });
 
         modelBuilder.Entity<ShortAffiliateLinkAccount>(entity =>

@@ -91,8 +91,10 @@ public class ShopeeStockUpdateEntry
 
 public class ShopeeSellerStockUpdate
 {
+    /// <summary>Opcional: só para vendedor com vários armazéns. Nulo não é enviado.</summary>
     [JsonPropertyName("location_id")]
-    public string LocationId { get; set; } = string.Empty;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LocationId { get; set; }
 
     [JsonPropertyName("stock")]
     public int Stock { get; set; }

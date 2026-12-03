@@ -153,8 +153,48 @@ public class ShopeeAffiliateOpenApiTests
         Assert.Equal("555", line.ProductSku);
         Assert.Equal(MarketplaceType.Shopee, line.Marketplace);
         Assert.False(line.IsRetained);
+        // Página com menos de 500 conversões é a última, mesmo vindo scrollId.
+        Assert.False(hasNext);
+        Assert.Null(scrollId);
+    }
+
+    [Fact]
+    public void ParseShopeeConversionReport_ShouldSkipCancelledAndRetainPending()
+    {
+        const string json = """
+            {"data":{"conversionReport":{"nodes":[{"purchaseTime":1700000000,"utmContent":"ofertio",
+              "orders":[
+                {"orderId":"A","orderStatus":"CANCELLED","items":[{"itemId":"1","itemPrice":"10","qty":1,"itemTotalCommission":"1.00"}]},
+                {"orderId":"B","orderStatus":"PENDING","items":[{"itemId":"2","itemPrice":"10","actualAmount":"9.50","qty":1,"itemTotalCommission":"0.95"}]}]}],
+              "pageInfo":{"scrollId":"x"}}}}
+            """;
+
+        var (lines, _, _) = AffiliateAnalyticsService.ParseShopeeConversionReport(json, "loja");
+
+        var line = Assert.Single(lines);
+        Assert.Equal("B", line.ExternalOrderId);
+        Assert.True(line.IsRetained);
+        Assert.Equal(9.50m, line.OrderAmount);
+    }
+
+    [Fact]
+    public void ParseShopeeConversionReport_ShouldAskNextPage_WhenPageIsFull()
+    {
+        var nodes = string.Join(",", Enumerable.Range(0, AffiliateAnalyticsService.ShopeeReportPageSize)
+            .Select(i => "{\"conversionId\":" + i + ",\"orders\":[]}"));
+        var json = "{\"data\":{\"conversionReport\":{\"nodes\":[" + nodes + "],\"pageInfo\":{\"scrollId\":\"next\"}}}}";
+
+        var (_, hasNext, scrollId) = AffiliateAnalyticsService.ParseShopeeConversionReport(json, "loja");
+
         Assert.True(hasNext);
-        Assert.Equal("next-page", scrollId);
+        Assert.Equal("next", scrollId);
+    }
+
+    [Fact]
+    public void ConversionReportQuery_ShouldUseIntForPurchaseTime()
+    {
+        Assert.Contains("$start: Int,", AffiliateAnalyticsService.ShopeeConversionReportQuery);
+        Assert.DoesNotContain("Int64", AffiliateAnalyticsService.ShopeeConversionReportQuery);
     }
 
     [Theory]

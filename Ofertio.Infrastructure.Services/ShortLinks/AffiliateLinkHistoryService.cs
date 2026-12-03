@@ -65,6 +65,7 @@ public sealed class AffiliateLinkHistoryService : IAffiliateLinkHistoryService
                 .Take(pageSize)
                 .Select(group => MapGroup(group, clickCounts, storeNames))
                 .ToList();
+            await ApplySalesAsync(userId, dtoItems, cancellationToken);
 
             var totalPages = totalCount == 0 ? 0 : (int)Math.Ceiling(totalCount / (double)pageSize);
 
@@ -91,6 +92,46 @@ public sealed class AffiliateLinkHistoryService : IAffiliateLinkHistoryService
                 Status = false,
                 Descricao = "Não foi possível carregar o histórico de links."
             };
+        }
+    }
+
+    /// <summary>Vendas e comissão por grupo de link, importadas do relatório oficial (ex.: conversionReport da Shopee).</summary>
+    private async Task ApplySalesAsync(
+        int userId,
+        IReadOnlyList<AffiliateLinkHistoryItemDto> items,
+        CancellationToken cancellationToken)
+    {
+        var groupIds = items.Select(item => item.LinkGroupId).Where(id => id != Guid.Empty).Distinct().ToList();
+        if (groupIds.Count == 0)
+        {
+            return;
+        }
+
+        var sales = await _context.AffiliateConversions
+            .AsNoTracking()
+            .Where(c => c.UserId == userId
+                        && c.LinkGroupId != null
+                        && groupIds.Contains(c.LinkGroupId.Value)
+                        && c.OrderStatus != "CANCELLED")
+            .GroupBy(c => c.LinkGroupId!.Value)
+            .Select(g => new
+            {
+                GroupId = g.Key,
+                Count = g.Count(),
+                Commission = g.Sum(c => c.Commission),
+                Confirmed = g.Where(c => c.OrderStatus == "COMPLETED").Sum(c => c.Commission)
+            })
+            .ToListAsync(cancellationToken);
+
+        var byGroup = sales.ToDictionary(s => s.GroupId);
+        foreach (var item in items)
+        {
+            if (byGroup.TryGetValue(item.LinkGroupId, out var s))
+            {
+                item.SalesCount = s.Count;
+                item.CommissionTotal = s.Commission;
+                item.CommissionConfirmed = s.Confirmed;
+            }
         }
     }
 

@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using Microsoft.Extensions.Hosting;
 using Ofertio.Business.Dto;
+using Ofertio.Business.Integrations.Shopee;
 using Ofertio.Business.Integrations;
 using Ofertio.Business.Integrations.Auth;
 using Ofertio.Business.Integrations.TikTokShop;
@@ -28,6 +29,7 @@ public class IntegracaoLojaService : IIntegracaoLojaService
     private readonly IHostEnvironment _hostEnvironment;
     private readonly IUrlExpansionService? _urlExpansionService;
     private readonly IPlanLimitsService? _planLimits;
+    private readonly IShopeeAffiliateCredentialValidator? _shopeeCredentialValidator;
 
     public IntegracaoLojaService(
         IIntegracaoLojaRepository integracaoLojaRepository,
@@ -37,9 +39,11 @@ public class IntegracaoLojaService : IIntegracaoLojaService
         MarketplaceAccountService marketplaceAccountService,
         IHostEnvironment hostEnvironment,
         IUrlExpansionService? urlExpansionService = null,
-        IPlanLimitsService? planLimits = null)
+        IPlanLimitsService? planLimits = null,
+        IShopeeAffiliateCredentialValidator? shopeeCredentialValidator = null)
     {
         _planLimits = planLimits;
+        _shopeeCredentialValidator = shopeeCredentialValidator;
         _integracaoLojaRepository = integracaoLojaRepository;
         _userAccountRepository = userAccountRepository;
         _marketplaceAccountRepository = marketplaceAccountRepository;
@@ -368,6 +372,7 @@ public class IntegracaoLojaService : IIntegracaoLojaService
             return Fail("Loja não encontrada para o usuário autenticado.");
         }
 
+        string? credentialWarning = null;
         if (account is not null)
         {
             var duplicate = await EnsureUniqueTrackingIdAsync(
@@ -388,11 +393,13 @@ public class IntegracaoLojaService : IIntegracaoLojaService
                 account.TrackingId = trackingId;
             }
 
-            var credentialError = ApplyShopeeAffiliateCredentials(dto, account);
+            var (credentialError, warning) = await ApplyAndCheckShopeeCredentialsAsync(dto, account, cancellationToken);
             if (credentialError is not null)
             {
                 return Fail(credentialError);
             }
+
+            credentialWarning = warning;
 
             account.Touch();
             await _marketplaceAccountService.PrepareForPersistAsync(account, user, cancellationToken);
@@ -422,7 +429,7 @@ public class IntegracaoLojaService : IIntegracaoLojaService
         return new IntegracaoLojaResponseDto
         {
             Status = true,
-            Descricao = "Loja atualizada com sucesso.",
+            Descricao = AppendWarning("Loja atualizada com sucesso.", credentialWarning),
             Data = account is not null
                 ? MarketplaceAccountMapper.ToDto(account, integration)
                 : MarketplaceAccountMapper.ToDto(integration)
@@ -706,6 +713,48 @@ public class IntegracaoLojaService : IIntegracaoLojaService
         return null;
     }
 
+    /// <summary>
+    /// Grava AppId/Secret da Shopee e, quando mudaram, testa com a Open API antes de salvar.
+    /// Recusa da Shopee = erro (credencial anterior volta); Shopee sem resposta = salva com aviso.
+    /// </summary>
+    private async Task<(string? Error, string? Warning)> ApplyAndCheckShopeeCredentialsAsync(
+        IntegracaoLojaDto dto,
+        MarketplaceAccount account,
+        CancellationToken cancellationToken)
+    {
+        var previousKey = account.AppKey;
+        var previousSecret = account.AppSecret;
+        var error = ApplyShopeeAffiliateCredentials(dto, account);
+        if (error is not null)
+        {
+            return (error, null);
+        }
+
+        var changed = !string.Equals(previousKey, account.AppKey, StringComparison.Ordinal)
+                      || !string.Equals(previousSecret, account.AppSecret, StringComparison.Ordinal);
+        if (!changed || _shopeeCredentialValidator is null
+            || string.IsNullOrWhiteSpace(account.AppKey) || string.IsNullOrWhiteSpace(account.AppSecret))
+        {
+            return (null, null);
+        }
+
+        var check = await _shopeeCredentialValidator.CheckAsync(account.AppKey, account.AppSecret, cancellationToken);
+        switch (check.Status)
+        {
+            case ShopeeCredentialCheckStatus.Invalid:
+                account.AppKey = previousKey;
+                account.AppSecret = previousSecret;
+                return (check.Message, null);
+            case ShopeeCredentialCheckStatus.Unknown:
+                return (null, check.Message);
+            default:
+                return (null, null);
+        }
+    }
+
+    private static string AppendWarning(string message, string? warning) =>
+        string.IsNullOrWhiteSpace(warning) ? message : $"{message} {warning}";
+
     private async Task<IntegracaoLojaResponseDto> LinkUniversalAccountAsync(
         UserAccount user,
         IntegracaoLojaDto dto,
@@ -789,7 +838,7 @@ public class IntegracaoLojaService : IIntegracaoLojaService
             ? marketplaceAccount.AffiliateTrackingId
             : affiliateTrackingId;
         marketplaceAccount.TrackingId = marketplaceAccount.AffiliateTrackingId;
-        var credentialError = ApplyShopeeAffiliateCredentials(dto, marketplaceAccount);
+        var (credentialError, credentialWarning) = await ApplyAndCheckShopeeCredentialsAsync(dto, marketplaceAccount, cancellationToken);
         if (credentialError is not null)
         {
             return Fail(credentialError);
@@ -859,7 +908,7 @@ public class IntegracaoLojaService : IIntegracaoLojaService
             return new IntegracaoLojaResponseDto
             {
                 Status = true,
-                Descricao = ResolveUniversalLinkMessage(platformLabel, oauth),
+                Descricao = AppendWarning(ResolveUniversalLinkMessage(platformLabel, oauth), credentialWarning),
                 Data = MarketplaceAccountMapper.ToDto(marketplaceAccount, existing)
             };
         }
@@ -886,7 +935,7 @@ public class IntegracaoLojaService : IIntegracaoLojaService
         return new IntegracaoLojaResponseDto
         {
             Status = true,
-            Descricao = ResolveUniversalLinkMessage(platformLabel, oauth),
+            Descricao = AppendWarning(ResolveUniversalLinkMessage(platformLabel, oauth), credentialWarning),
             Data = MarketplaceAccountMapper.ToDto(marketplaceAccount, integration)
         };
     }

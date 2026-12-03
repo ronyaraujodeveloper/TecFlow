@@ -17,4 +17,12 @@ public interface IMarketplaceStockService
         int quantity,
         MarketplaceType type,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Devolve ao estoque local (pedido cancelado depois da baixa). Nulo quando o produto não está vinculado.</summary>
+    Task<int?> RestoreLocalStockAsync(
+        string shopId,
+        string externalSkuId,
+        int quantity,
+        MarketplaceType type,
+        CancellationToken cancellationToken = default);
 }

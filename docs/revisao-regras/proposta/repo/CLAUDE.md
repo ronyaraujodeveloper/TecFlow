@@ -53,6 +53,8 @@ Referências reais dos `.csproj` em nov/2026. Referência nova entre projetos ex
 
 Detalhe, padrão de 3 objetos e passo a passo de feature nova: `docs/projeto/arquitetura.md`.
 
+Pontos de extensão (procure aqui antes de criar algo novo): link de afiliado por plataforma → `IPlatformLinkStrategy` em `Ofertio.Business/Service/LinkStrategies/`; regra pura → classes `*Rules` no Business; utilitário sem dependência → `Ofertio.Util`; cliente HTTP de marketplace → `Ofertio.Infrastructure.Services/LinkStrategies/` e `Integrations/`.
+
 ## Regras essenciais
 
 Cada linha é a regra; o documento linkado traz exceções e como verificar.
@@ -79,19 +81,20 @@ Cada linha é a regra; o documento linkado traz exceções e como verificar.
 15. DEVE: scripts `.ps1` em UTF-8 com BOM (o hook do Claude Code garante); os demais arquivos em UTF-8, com ou sem BOM. → `docs/projeto/encoding-e-legado.md`
 16. DEVE: async ponta a ponta com `CancellationToken`; NÃO DEVE `.Result`/`.Wait()`/`DateTime.Now`. → `docs/padroes/codigo-csharp.md` §4–5
 17. DEVE: lógica de decisão em classes estáticas `*Rules` no Business, com teste unitário; serviços só orquestram. → `docs/projeto/arquitetura.md` §2
+18. DEVE: antes de criar classe, helper, `*Rules`, DTO ou extensão, procurar (Grep) algo equivalente e reaproveitar ou estender; arquivo novo é justificado no relato. → `docs/padroes/trabalho-com-ia.md` §1–2
 
 **Tela**
-18. DEVE: tela nova registrada em `MenuItems`; "controlar por plano" é sempre a árvore Grupo → Tela → Componente, com checagem no servidor. → `docs/projeto/menu-e-permissoes.md`
-19. DEVE: botão com ícone `bi bi-*`; campo preenchível com `id` `{tela}-{campo}` e `<label for>` igual; sem `window.confirm/alert/prompt`. → `docs/projeto/frontend-ui.md`
-20. DEVE: horários gravados em UTC e exibidos com `IUserClock` (cliente) ou `MasterPageBase` (Master). → `docs/projeto/frontend-ui.md` §8
+19. DEVE: tela nova registrada em `MenuItems`; "controlar por plano" é sempre a árvore Grupo → Tela → Componente, com checagem no servidor. → `docs/projeto/menu-e-permissoes.md`
+20. DEVE: botão com ícone `bi bi-*`; campo preenchível com `id` `{tela}-{campo}` e `<label for>` igual; sem `window.confirm/alert/prompt`. → `docs/projeto/frontend-ui.md`
+21. DEVE: horários gravados em UTC e exibidos com `IUserClock` (cliente) ou `MasterPageBase` (Master). → `docs/projeto/frontend-ui.md` §8
 
 **Testes**
-21. DEVE: comportamento novo ou corrigido ganha teste em `Ofertio.Tests`; o que a pessoa vê ou clica também em `Ofertio.E2E`, no mesmo passo. → `docs/padroes/testes.md`, `docs/projeto/frontend-ui.md` §10
-22. DEVE: endpoint novo tem teste de autorização (sem token, outro dono). → `docs/padroes/testes.md` §1
+22. DEVE: comportamento novo ou corrigido ganha teste em `Ofertio.Tests`; o que a pessoa vê ou clica também em `Ofertio.E2E`, no mesmo passo. → `docs/padroes/testes.md`, `docs/projeto/frontend-ui.md` §10
+23. DEVE: endpoint novo tem teste de autorização (sem token, outro dono). → `docs/padroes/testes.md` §1
 
 **Ambientes**
-23. DEVE: dev e homologação seguem a produção; diferença só em override e registrada na tabela do roteiro. → `docs/projeto/ambientes-docker.md`
-24. NÃO DEVE: `docker compose down -v`, `docker volume rm` ou `dotnet ef database update` em base vazia. → `docs/projeto/ambientes-docker.md` §5
+24. DEVE: dev e homologação seguem a produção; diferença só em override e registrada na tabela do roteiro. → `docs/projeto/ambientes-docker.md`
+25. NÃO DEVE: `docker compose down -v`, `docker volume rm` ou `dotnet ef database update` em base vazia. → `docs/projeto/ambientes-docker.md` §5
 
 ## Áreas sensíveis: mostre o plano e espere aprovação antes de alterar
 

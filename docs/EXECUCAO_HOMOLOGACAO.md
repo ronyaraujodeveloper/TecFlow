@@ -1,11 +1,11 @@
 ﻿# Roteiro de homologação (Docker sob demanda)
 
-> Instruções para o agente. Quando o usuário pedir para **publicar a homologação** ou **entregar uma tarefa para homologação**, faça a fase 5: merge da tarefa na branch `homologacao` + `git push`. A esteira faz o resto. Não rode o `Publicar-Homologacao-Docker.ps1` na pasta de trabalho. A publicação manual existe só como contingência (fase 6), e sempre na pasta da homologação.
+> Instruções para o agente. Quando o usuário pedir para **rodar este arquivo**, **publicar a homologação** ou **entregar para homologação**, faça a fase 5: merge da branch `desenvolvimento` na `homologacao` + `git push`, e no fim deixe a pasta de trabalho na `desenvolvimento`. A esteira faz o resto. Não rode o `Publicar-Homologacao-Docker.ps1` na pasta de trabalho. A publicação manual existe só como contingência (fase 6), e sempre na pasta da homologação.
 
 A homologação (`https://dev.ofertio.com.br`) roda **em Docker nesta máquina**, com o mesmo compose da produção mais dois overrides. Ela fica **desligada por padrão**. Uma tarefa agendada do Windows (a *esteira*) vigia a branch `homologacao` e, quando chega commit novo, abre o Docker e publica.
 
 ```
-tarefa (feat/xyz) ──merge + push──► homologacao ──► esteira (a cada 3 min): git fetch
+feat/xyz ──(roteiro do dev)──► desenvolvimento ──merge + push──► homologacao ──► esteira (a cada 3 min): git fetch
                                                        └─ commit novo? abre o Docker → publica → notificação
 ```
 
@@ -109,44 +109,55 @@ Se a esteira falhar, leia o log indicado na notificação. Se um container reini
 
 ## Fase 5 — Entregar uma tarefa para homologação
 
-Na pasta de trabalho, com a tarefa commitada:
+A homologação recebe **o que está na `desenvolvimento`**. As tarefas chegam lá pelo roteiro do dev ([`EXECUCAO_DESENVOLVIMENTO.md`](./EXECUCAO_DESENVOLVIMENTO.md), fase 1). Na pasta de trabalho, com a árvore limpa:
 
 ```powershell
+git fetch origin
 git switch homologacao
-git pull
-git merge --no-ff feat/xyz
+git pull --ff-only
+git merge --no-ff origin/desenvolvimento
 git push origin homologacao
-git switch feat/xyz
+git switch desenvolvimento
+git pull --ff-only
 ```
+
+**Ao terminar, a pasta de trabalho fica na `desenvolvimento`.** Para começar algo novo, crie a tarefa a partir da `main` ([`EXECUCAO_DESENVOLVIMENTO.md`](./EXECUCAO_DESENVOLVIMENTO.md), "Começar uma tarefa nova").
 
 Em até ~3 minutos chega a notificação. A ida para a produção é **merge da tarefa na `main`** ([`EXECUCAO_PRODUCAO.md`](./EXECUCAO_PRODUCAO.md), fase 1), não da `homologacao`, que pode ter tarefas ainda não aprovadas.
 
-**Pasta de trabalho com alterações de outra tarefa ou sessão:** não use `git switch` (as alterações iriam junto ou o merge travaria). Faça o mesmo merge numa *worktree* temporária, que é uma segunda pasta do mesmo repositório, e não toque na pasta de trabalho:
+**Alterações pendentes na pasta de trabalho:** se forem da tarefa atual, rode antes a fase 1 do roteiro do dev (ela commita e leva para a `desenvolvimento`). Se forem de outra sessão e não puderem ser commitadas agora, não use `git switch` (as alterações iriam junto ou o merge travaria). Faça o merge numa *worktree* temporária, que é uma segunda pasta do mesmo repositório, e não toque na pasta de trabalho:
 
 ```powershell
 $wt = "$env:TEMP\ofertio-hml-merge"
+git fetch origin
 git worktree add $wt homologacao
 git -C $wt pull --ff-only origin homologacao
-git -C $wt merge --no-ff feat/xyz
+git -C $wt merge --no-ff origin/desenvolvimento
 dotnet build "$wt\Ofertio.CI.slnf" -c Release; dotnet test "$wt\Ofertio.Tests\Ofertio.Tests.csproj" -c Release --no-build
 git -C $wt push origin homologacao
 git worktree remove --force $wt
 ```
 
+Neste caso a pasta de trabalho continua onde estava; troque para a `desenvolvimento` depois de resolver as alterações pendentes.
+
 Para validar antes do push, use o `Ofertio.CI.slnf` (o mesmo filtro da CI): a `Ofertio.sln` referencia um projeto fora do repositório (`Tecso.LerArquivos`), que só existe na pasta de trabalho.
 
 **Encoding:** todo arquivo `.cs`, `.razor`, `.json`, `.css`, `.html`, `.md` e `.ps1` vai para o git em UTF-8 **com BOM** ([`rules/encoding-standards.md`](./rules/encoding-standards.md)). A esteira roda o `NormalizarEncodingPrecoce.ps1` só na pasta dela; o que chegar sem BOM continua sem BOM no repositório. Antes do commit, rode `.\NormalizarEncodingPrecoce.ps1` na pasta de trabalho.
 
-**Realinhar a `homologacao` com a `main`** (quando ela acumular tarefas recusadas ou abandonadas). É a única branch em que reescrever o histórico é permitido:
+**Realinhar a `desenvolvimento` e a `homologacao` com a `main`** (quando acumularem tarefas recusadas ou abandonadas). São as únicas branches em que reescrever o histórico é permitido:
 
 ```powershell
-git switch homologacao
 git fetch origin
+git switch desenvolvimento
+git reset --hard origin/main
+git push --force-with-lease origin desenvolvimento
+git switch homologacao
 git reset --hard origin/main
 git push --force-with-lease origin homologacao
+git switch desenvolvimento
 ```
 
-Depois, faça de novo o merge das tarefas que ainda estão em teste. A esteira publica o resultado.
+Depois, faça de novo o merge das tarefas que ainda estão em teste na `desenvolvimento` (fase 1 do roteiro do dev) e publique a homologação (fase 5). A esteira publica o resultado.
 
 ## Fase 6 — Desligar e contingência
 

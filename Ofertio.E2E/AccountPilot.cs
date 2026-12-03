@@ -13,6 +13,12 @@ public static class AccountPilot
 
     public const string InvalidCep = "123";
 
+    /// <summary>CEP real da Avenida Paulista (Bela Vista, São Paulo/SP) no ViaCEP.</summary>
+    public const string PaulistaCep = "01310-100";
+
+    /// <summary>Formato válido, mas o ViaCEP responde que não existe.</summary>
+    public const string UnknownCep = "99999-999";
+
     public const string InvalidCard = "4111111111111112";
 
     public const string TestCard = "4111 1111 1111 1111";

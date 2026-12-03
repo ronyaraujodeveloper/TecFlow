@@ -11,11 +11,12 @@ namespace Ofertio.Infrastructure.Services.Integrations.Common;
 /// </summary>
 public static class PublicNetworkHttpHandler
 {
-    public static SocketsHttpHandler Create(bool useCookies = false)
+    /// <param name="allowAutoRedirect">false para quem decide cada salto pelo Location; a checagem de IP público continua valendo.</param>
+    public static SocketsHttpHandler Create(bool useCookies = false, bool allowAutoRedirect = true)
     {
         var handler = new SocketsHttpHandler
         {
-            AllowAutoRedirect = true,
+            AllowAutoRedirect = allowAutoRedirect,
             MaxAutomaticRedirections = 10,
             UseCookies = useCookies,
             ConnectCallback = ConnectToPublicAddressAsync

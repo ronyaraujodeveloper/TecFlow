@@ -1,6 +1,7 @@
 ﻿using System.Text.Json;
 using System.Text.RegularExpressions;
 using Ofertio.Core.Entities;
+using Ofertio.Util.Text;
 
 namespace Ofertio.Business.Service.WhatsApp;
 
@@ -71,6 +72,24 @@ public static class WhatsAppBroadcastRules
             ? string.Empty
             : commissionLink.Trim();
         return text.Replace(CommissionTag, link, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Link que substitui a tag de comissão: o link curto rastreado ({base}/{loja}/{código}), que o disparo depois marca
+    /// com /w/ ou /t/ e a chave do grupo. A URL direta de afiliado fica só como reserva (sem encurtador ou sem código).
+    /// </summary>
+    public static string ResolveCommissionLink(
+        string? shortLinkBaseUrl,
+        string? storeFriendlyName,
+        string? shortCode,
+        string? affiliateUrl)
+    {
+        if (!string.IsNullOrWhiteSpace(shortLinkBaseUrl) && !string.IsNullOrWhiteSpace(shortCode))
+        {
+            return ShortLinkPublicUrl.Build(shortLinkBaseUrl, storeFriendlyName, shortCode.Trim());
+        }
+
+        return (affiliateUrl ?? string.Empty).Trim();
     }
 
     public static bool ContainsHttpUrl(string? message) =>

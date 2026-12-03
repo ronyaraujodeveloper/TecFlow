@@ -1,7 +1,5 @@
-﻿using System.Net;
-using Microsoft.Extensions.Logging;
+﻿using Microsoft.Extensions.Logging;
 using Ofertio.Business.Dto;
-using Ofertio.Business.Integrations.Common;
 using Ofertio.Business.Integrations.MercadoLivre;
 using Ofertio.Business.Interfaces.Services;
 using Ofertio.Business.Service.LinkStrategies;
@@ -10,16 +8,11 @@ namespace Ofertio.Infrastructure.Services.LinkStrategies;
 
 public sealed class UrlResolverService : IUrlResolverService
 {
-    private readonly IHttpClientFactory _httpClientFactory;
     private readonly IUrlExpansionService _expansion;
     private readonly ILogger<UrlResolverService> _logger;
 
-    public UrlResolverService(
-        IHttpClientFactory httpClientFactory,
-        IUrlExpansionService expansion,
-        ILogger<UrlResolverService> logger)
+    public UrlResolverService(IUrlExpansionService expansion, ILogger<UrlResolverService> logger)
     {
-        _httpClientFactory = httpClientFactory;
         _expansion = expansion;
         _logger = logger;
     }
@@ -38,28 +31,16 @@ public sealed class UrlResolverService : IUrlResolverService
         working = start.ToString();
         try
         {
-            var client = _httpClientFactory.CreateClient(IntegrationHttpClientNames.UrlResolver);
-            working = await FollowAsync(client, HttpMethod.Head, working, cancellationToken);
-            if (!UrlUnshortenerService.IsSupportedMarketplaceUrl(working))
-            {
-                working = await FollowAsync(client, HttpMethod.Get, working, cancellationToken);
-            }
+            // Uma única cadeia de redirecionamentos, seguida salto a salto pelo serviço de expansão.
+            working = await _expansion.ExpandUrlAsync(working, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "HEAD/GET do desencurtador falhou. Url={Url}", capturedUrl);
-        }
-
-        if (!UrlUnshortenerService.IsSupportedMarketplaceUrl(working))
-        {
-            try
-            {
-                working = await _expansion.ExpandUrlAsync(working, cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Fallback de expansão após HEAD/GET. Url={Url}", working);
-            }
+            _logger.LogWarning(ex, "URL expansion failed while resolving canonical URL. Url={Url}", capturedUrl);
         }
 
         if (MercadoLivreShowcaseRules.TryExtractFocusedProductUrl(working, out var focusedProductUrl))
@@ -83,32 +64,5 @@ public sealed class UrlResolverService : IUrlResolverService
             Platform = UrlUnshortenerService.IsSupportedMarketplaceUrl(working) ? platform : null,
             IsMarketplace = UrlUnshortenerService.IsSupportedMarketplaceUrl(working)
         };
-    }
-
-    private static async Task<string> FollowAsync(
-        HttpClient client,
-        HttpMethod method,
-        string url,
-        CancellationToken cancellationToken)
-    {
-        using var request = new HttpRequestMessage(method, url);
-        using var response = await client.SendAsync(
-            request,
-            HttpCompletionOption.ResponseHeadersRead,
-            cancellationToken);
-        var finalUrl = response.RequestMessage?.RequestUri?.ToString();
-        if (string.IsNullOrWhiteSpace(finalUrl)
-            || !Uri.TryCreate(finalUrl, UriKind.Absolute, out var uri)
-            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-        {
-            return url;
-        }
-
-        if (response.StatusCode is HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotImplemented)
-        {
-            return url;
-        }
-
-        return uri.ToString();
     }
 }

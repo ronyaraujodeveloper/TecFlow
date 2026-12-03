@@ -8,6 +8,7 @@ using Ofertio.Business.Integrations.Common;
 using Ofertio.Business.Integrations.MercadoLivre;
 using Ofertio.Business.Interfaces.Services;
 using Ofertio.Business.Service.LinkStrategies;
+using Ofertio.Infrastructure.Services.Integrations.Common;
 
 namespace Ofertio.Infrastructure.Services.LinkStrategies;
 
@@ -120,20 +121,9 @@ public sealed class ProductMetadataService : IProductMetadataService
         return "Generic";
     }
 
-    public static HttpClientHandler CreateShopeeCookieHandler()
-    {
-        var cookieContainer = new CookieContainer();
-        return new HttpClientHandler
-        {
-            UseCookies = true,
-            CookieContainer = cookieContainer,
-            AutomaticDecompression = DecompressionMethods.GZip
-                | DecompressionMethods.Deflate
-                | DecompressionMethods.Brotli,
-            AllowAutoRedirect = true,
-            MaxAutomaticRedirections = 10
-        };
-    }
+    /// <summary>Com cookies e descompressão; só conecta em IPs públicos (a URL pode vir de usuário).</summary>
+    public static SocketsHttpHandler CreateShopeeCookieHandler() =>
+        PublicNetworkHttpHandler.Create(useCookies: true);
 
     public static bool TryParseShopeeItemIds(string? url, out string shopId, out string itemId)
     {

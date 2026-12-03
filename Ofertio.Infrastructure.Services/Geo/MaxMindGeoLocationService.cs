@@ -2,6 +2,7 @@
 using MaxMind.GeoIP2;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Ofertio.Business.Integrations.Common;
 using Ofertio.Business.Interfaces.Services;
 
 namespace Ofertio.Infrastructure.Services.Geo;
@@ -44,7 +45,7 @@ public sealed class MaxMindGeoLocationService : IGeoLocationService, IDisposable
 
     public GeoLocation? Lookup(string? ipAddress)
     {
-        if (_reader is null || string.IsNullOrWhiteSpace(ipAddress) || !IPAddress.TryParse(ipAddress.Trim(), out var address) || IsPrivate(address))
+        if (_reader is null || string.IsNullOrWhiteSpace(ipAddress) || !IPAddress.TryParse(ipAddress.Trim(), out var address) || NetworkAddressRules.IsPrivateOrReserved(address))
         {
             return null;
         }
@@ -72,29 +73,4 @@ public sealed class MaxMindGeoLocationService : IGeoLocationService, IDisposable
     }
 
     public void Dispose() => _reader?.Dispose();
-
-    private static bool IsPrivate(IPAddress address)
-    {
-        if (IPAddress.IsLoopback(address))
-        {
-            return true;
-        }
-
-        if (address.IsIPv4MappedToIPv6)
-        {
-            address = address.MapToIPv4();
-        }
-
-        if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
-        {
-            return address.IsIPv6LinkLocal || address.IsIPv6SiteLocal || address.IsIPv6UniqueLocal;
-        }
-
-        var bytes = address.GetAddressBytes();
-        return bytes[0] == 10
-            || (bytes[0] == 172 && bytes[1] is >= 16 and <= 31)
-            || (bytes[0] == 192 && bytes[1] == 168)
-            || (bytes[0] == 169 && bytes[1] == 254)
-            || bytes[0] == 0;
-    }
 }

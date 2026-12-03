@@ -62,6 +62,11 @@ foreach ($linha in Get-Content '.env.dev' -Encoding UTF8) {
 foreach ($obrigatoria in 'ConnectionStrings__DefaultConnection', 'Encryption__Key', 'Jwt__Key') {
     if (-not $variaveis.API[$obrigatoria]) { throw "Preencha API:$obrigatoria no .env.dev (a API não sobe sem ela)." }
 }
+# HMAC-SHA256 exige chave de no mínimo 256 bits (32 bytes); mais curta, a API sobe mas o login falha (IDX10720).
+$bytesJwt = [System.Text.Encoding]::UTF8.GetByteCount($variaveis.API['Jwt__Key'])
+if ($bytesJwt -lt 32) {
+    throw "API:Jwt__Key no .env.dev tem $bytesJwt bytes; o mínimo é 32. Gere outra com: " + '$b = New-Object byte[] 64; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)'
+}
 
 # --- -Configurar: pastas, pools, sites, login SQL --------------------------------------------------
 if ($Configurar) {

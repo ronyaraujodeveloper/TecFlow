@@ -116,3 +116,4 @@ Fases 1 a 9 concluídas no [histórico](./HISTORICO_FASES_CONCLUIDAS.md). O plan
 ## 📝 Registrado sem implementação
 
 - **Autocomplete do ML como fallback (`MLBScraperPrimary`):** não gera ofertas (só termos) e responde 404/403 ao servidor; fora de escopo enquanto a busca for só pela API oficial.
+- **ImageSharp vulnerável (`ImageSharpUpgrade`):** a 3.1.11 (e a 3.1.12) tem 4 alertas altos e 2 moderados (`dotnet list package --vulnerable`). A correção está na 4.x, que só compila com chave de licença da Six Labors (`SixLaborsLicenseKey` ou `sixlabors.lic`), mesmo na faixa gratuita. Usado em `ImageOptimizationService` e `OfferMediaStudio`. Depende de criar a conta e decidir onde guardar a chave (não versionar).
